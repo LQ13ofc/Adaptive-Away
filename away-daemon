@@ -250,8 +250,9 @@ class Daemon:
     def stop(self, *_):
         try: self.act.limiter.clear(); self.leave("servico parou")
         finally:
-            try: os.remove(F_SOCK)
-            except OSError: pass
+            for f in (F_SOCK, F_STATUS):      # status velho faria o `away status` mentir que esta tudo normal
+                try: os.remove(f)
+                except OSError: pass
             sys.exit(0)
 
     def run(self):

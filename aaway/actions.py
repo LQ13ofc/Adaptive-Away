@@ -10,7 +10,7 @@ def sh(*a, timeout=15):
 class Actions:
     def __init__(self, log=print, runner=sh, tune=TUNE):
         self.log, self.run, self.tune = log, runner, tune
-        self._root_ok, self._root_t = False, 0.0
+        self._root_ok, self._root_t, self._ppd_chk = False, 0.0, 0.0
         self.applied = {}        # ultimo valor aplicado por chave (evita repetir/spam)
         self.throttled = set()
 
@@ -23,7 +23,10 @@ class Actions:
 
     def ppd_get(self): return self.run("powerprofilesctl", "get").stdout.strip()
     def ppd_set(self, v):
-        if self.applied.get("ppd") == v: return True
+        # outro programa pode ter trocado o perfil por baixo de nos: reconfere a cada 30 s em vez de confiar no cache
+        if self.applied.get("ppd") == v and time.time() - self._ppd_chk < 30: return True
+        self._ppd_chk = time.time()
+        if self.applied.get("ppd") == v and self.ppd_get() == v: return True
         ok = self.run("powerprofilesctl", "set", v).returncode == 0
         if ok: self.applied["ppd"] = v
         else: self.log(f"FALHOU powerprofilesctl set {v}")

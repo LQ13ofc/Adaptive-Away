@@ -55,6 +55,18 @@ check("quota sem jogos libera todos", act.throttled == set())
 act.apply_profile("game", prof, ["app-c.scope"]); FAIL["systemctl"] = True; act.unthrottle()
 check("falha ao liberar mantem a unidade na lista", act.throttled == {"app-c.scope"})
 
+# ---- perfil de energia trocado por fora e reaplicado
+cur = {"v": "power-saver"}; cl = []
+def fk(*a, timeout=15):
+    cl.append(a)
+    if a[0] == "powerprofilesctl" and a[1] == "get": return subprocess.CompletedProcess(a, 0, cur["v"] + "\n", "")
+    if a[0] == "powerprofilesctl" and a[1] == "set": cur["v"] = a[2]
+    return subprocess.CompletedProcess(a, 0, "", "")
+a2 = Actions(runner=fk); a2.ppd_set("power-saver"); n = len(cl); a2.ppd_set("power-saver")
+check("ppd: segunda chamada dentro de 30 s nao gasta subprocesso", len(cl) == n)
+cur["v"] = "performance"; a2._ppd_chk = 0; a2.ppd_set("power-saver")
+check("ppd: troca externa detectada e reaplicada", cur["v"] == "power-saver")
+
 # ---- Sampler com /proc estranho
 P = tempfile.mkdtemp(); os.makedirs(f"{P}/net")
 open(f"{P}/stat", "w").write("cpu  1 2 3 4 5 6 7 8\ncpu0 1 2\ncpu1 a b c d e f g h\ncpu2 10 0 10 100 0 0 0 0\n")

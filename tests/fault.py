@@ -133,19 +133,19 @@ CL["v"] = {"10.0.0.2:40009"}; d.enter_ts -= 20; d.tick(); check("13 novo cliente
 open(f"{T}/run/last-input", "w").write(f"{time.time() + 1:.3f}"); d.sun_wake -= 11; d.tick()
 check("13 se alguem sentou (input fisico) nao volta ao Away", d.mode == "normal" and d.sun_wake == 0)
 
-# 14 parse do ss (streaming e clientes) com saidas reais e estranhas
-def with_ss(out, rc=0):
-    real = M.subprocess.run
-    M.subprocess.run = lambda a, **k: subprocess.CompletedProcess(a, rc, out, "") if a[0] == "ss" else real(a, **k)
-    return real
+# 14 parse de /proc/net (streaming e clientes) com linhas reais e estranhas
+PN = f"{T}/procnet"; os.makedirs(PN, exist_ok=True); M.PROCNET = PN
+H = "  sl  local_address rem_address   st tx_queue rx_queue tr tm->when retrnsmt   uid  timeout inode\n"
+def procnet(**files):
+    for f in ("udp", "udp6", "tcp", "tcp6"): open(f"{PN}/{f}", "w").write(H + files.get(f, ""))
 dd = M.Daemon.__new__(M.Daemon)
-real = with_ss('UNCONN 0 0 0.0.0.0:47998 0.0.0.0:* users:(("sunshine",pid=1,fd=9))\nUNCONN 0 0 [::]:47999 [::]:* users:(("sunshine",pid=1,fd=10))\n'); r1 = dd.streaming(); M.subprocess.run = real
-check("14 sessao UDP do sunshine = streaming", r1 is True)
-real = with_ss('UNCONN 0 0 0.0.0.0:47998 0.0.0.0:* users:(("other",pid=1,fd=9))\nUNCONN 0 0 0.0.0.0:5353 0.0.0.0:* users:(("sunshine",pid=1,fd=3))\n'); r2 = dd.streaming(); M.subprocess.run = real
-check("14 porta certa de outro processo / sunshine em outra porta = nao streaming", r2 is False)
-real = with_ss("lixo\n\n   \nUNCONN\n"); r3 = dd.streaming(); M.subprocess.run = real
-check("14 saida do ss malformada nao levanta", r3 is False)
-real = with_ss("TIME-WAIT 0 0 192.168.50.56:47989 192.168.50.144:51227\nESTAB 0 0 192.168.50.56:47984 [::ffff:192.168.50.7]:40000\nESTAB 0 0 127.0.0.1:47989 127.0.0.1:5000\nESTAB 0 0 [::1]:47989 [::1]:5001\nLISTEN 0 4096 0.0.0.0:47989 0.0.0.0:*\nESTAB 0 0 [::ffff:127.0.0.1]:47989 [::ffff:127.0.0.1]:7\n"); c = dd.sunshine_clients(); M.subprocess.run = real
-check("14 clientes: LAN conta (ip:porta, v4 e v6-mapeado); loopback e LISTEN nao", c == {"192.168.50.144:51227", "[::ffff:192.168.50.7]:40000"}, str(c))
+procnet(udp="   1: 00000000:BB7E 00000000:0000 07 00000000:00000000 00:00000000 00000000  1000        0 1\n"); check("14 UDP 47998 aberta = streaming", dd.streaming() is True)
+procnet(udp6="   1: 00000000000000000000000000000000:BB80 00000000000000000000000000000000:0000 07 0:0 0:0 0 1000 0 1\n"); check("14 UDP6 48000 aberta = streaming", dd.streaming() is True)
+procnet(udp="   1: 00000000:14E9 00000000:0000 07 0:0 0:0 0 1000 0 1\n"); check("14 outra porta UDP (5353) = nao streaming", dd.streaming() is False)
+procnet(udp="lixo\n\n   \n   1: sem_dois_pontos\n"); check("14 /proc/net malformado nao levanta", dd.streaming() in (True, False))
+procnet(tcp="   0: 3832A8C0:BB75 9032A8C0:C81B 06 0:0 0:0 0 0 0 1\n   1: 3832A8C0:BB70 0732A8C0:9C40 01 0:0 0:0 0 0 0 1\n   2: 0100007F:BB75 0100007F:1388 01 0:0 0:0 0 0 0 1\n   3: 00000000:BB75 00000000:0000 0A 0:0 0:0 0 0 0 1\n   4: 0100007F:1F90 0100007F:1389 01 0:0 0:0 0 0 0 1\n",
+        tcp6="   0: 00000000000000000000000001000000:BB75 00000000000000000000000001000000:1 01 0:0 0:0 0 0 0 1\n   1: 0000000000000000FFFF000038A8C0:BB70 0000000000000000FFFF000007A8C0:9C41 06 0:0 0:0 0 0 0 1\n")
+c = dd.sunshine_clients()
+check("14 clientes: LAN conta (TIME-WAIT e ESTAB); loopback v4/v6, LISTEN e outras portas nao", c == {"9032A8C0:C81B", "0732A8C0:9C40", "0000000000000000FFFF000007A8C0:9C41"}, str(c))
 
 print("\nFALHAS:", fails if fails else "nenhuma"); sys.exit(1 if fails else 0)

@@ -33,6 +33,7 @@ printf '{"screen_off_method":"disable-output","wake_grace":1,"cooldown":4}' > $T
 printf '#!/bin/bash\necho "$@" >> %s/tune.log\n' "$T" > $T/bin/away-tune
 printf '#!/bin/bash\nwhile [ "${1#-}" != "$1" ]; do [ "$1" = -l ] && exit 0; shift; done; exec "$@"\n' > $T/bin/sudo; chmod +x $T/bin/away-tune $T/bin/sudo
 export AWAY_TUNE=$T/bin/away-tune
+mkdir -p $T/pn; for f in udp udp6 tcp tcp6; do echo "  sl  local_address" > $T/pn/$f; done; export AWAY_PROCNET=$T/pn   # sem Sunshine/rede reais no teste
 export PATH=$T/bin:$PATH AWAY_RT=$T/rt AWAY_RUNDIR=$T/run AWAY_DRM=$T/drm AWAY_CFG=$T/cfg.json
 cmd() { python3 -c "import socket,sys;s=socket.socket(socket.AF_UNIX,socket.SOCK_DGRAM);s.sendto(sys.argv[1].encode(),sys.argv[2])" "$1" "$T/rt/away.sock"; }
 phys() { cat $T/drm/card1-DP-1/enabled; }; virt() { cat $T/drm/card1-HDMI-A-2/enabled; }

@@ -11,6 +11,7 @@ from aaway.signals import Sampler, GpuClients
 RT = os.environ.get("AWAY_RT") or os.environ.get("XDG_RUNTIME_DIR", "/tmp")
 F_CMD, F_STATUS, F_ORIG, F_STREAM, F_SCREEN, F_SOCK, F_FROZEN = (f"{RT}/away.{x}" for x in ("cmd", "status", "orig", "stream", "screen", "sock", "frozen"))
 RUNDIR = os.environ.get("AWAY_RUNDIR", "/run/adaptive-away")        # escrito pelo helper de root
+PROCNET = os.environ.get("AWAY_PROCNET", "/proc/net")
 F_INPUT, F_HELPER = f"{RUNDIR}/last-input", f"{RUNDIR}/helper"
 
 def log(msg):
@@ -62,12 +63,15 @@ class Daemon:
     def streaming(self):
         """Ha uma sessao de stream de verdade? O Sunshine so abre as portas UDP de video/controle/audio (47998-48000) enquanto um
         cliente esta conectado. A marca away.stream NAO serve: o app "Desktop" do Sunshine continua rodando depois que o cliente sai,
-        entao o `undo` do away-stream nunca roda e a marca ficaria presa, bloqueando o Away."""
+        entao o `undo` do away-stream nunca roda e a marca ficaria presa, bloqueando o Away. Le /proc/net (sem criar processo)."""
+        ports = {47998, 47999, 48000}
         try:
-            r = subprocess.run(["ss", "-Hulnp"], capture_output=True, text=True, timeout=3)
-            if r.returncode != 0: raise OSError("ss")
-        except (OSError, subprocess.TimeoutExpired): return self._flag_streaming()
-        return any("sunshine" in l and l.split()[3].rsplit(":", 1)[-1] in ("47998", "47999", "48000") for l in r.stdout.splitlines() if len(l.split()) > 3)
+            for f in ("udp", "udp6"):
+                for l in open(f"{PROCNET}/{f}").read().splitlines()[1:]:
+                    c = l.split()
+                    if len(c) > 3 and int(c[1].rsplit(":", 1)[1], 16) in ports: return True
+            return False
+        except (OSError, ValueError, IndexError): return self._flag_streaming()
     def _flag_streaming(self):      # reserva (sem ss): marca + sunshine vivo
         try: age = time.time() - os.stat(F_STREAM).st_mtime
         except OSError: return False
@@ -77,15 +81,20 @@ class Daemon:
             return False
         return True
     def sunshine_clients(self):
-        """Conexoes (cliente:porta) recentes (ativas ou TIME-WAIT, ~60 s) nas portas HTTP/HTTPS do Sunshine; loopback ignorado.
+        """Conexoes (cliente:porta) recentes (ativas ou TIME-WAIT, ~60 s) nas portas HTTP/HTTPS do Sunshine (47984/47989); loopback ignorado.
         Cada conexao nova tem porta de origem nova, entao um cliente que ja apareceu antes de entrar em Away ainda e detectado.
-        O Moonlight fala com 47989/47984 antes do /launch, e o Sunshine so testa a captura no /launch: da tempo de acender o monitor."""
-        try: r = subprocess.run(["ss", "-Htan", "( sport = :47984 or sport = :47989 )"], capture_output=True, text=True, timeout=3)
-        except (OSError, subprocess.TimeoutExpired): return set()
+        Le /proc/net/tcp e tcp6 (sem criar processo). Enderecos ficam em hex; so a comparacao e o filtro de loopback importam."""
         out = set()
-        for l in r.stdout.splitlines():
-            f = l.split()
-            if len(f) >= 5 and f[0] != "LISTEN" and not f[4].startswith(("127.", "[::1]", "[::ffff:127.")): out.add(f[4])
+        try:
+            for f in ("tcp", "tcp6"):
+                for l in open(f"{PROCNET}/{f}").read().splitlines()[1:]:
+                    c = l.split()
+                    if len(c) < 4 or c[3] == "0A": continue                       # 0A = LISTEN
+                    if int(c[1].rsplit(":", 1)[1], 16) not in (47984, 47989): continue
+                    ip = c[2].rsplit(":", 1)[0]
+                    if (len(ip) == 8 and ip.endswith("7F")) or ip == "00000000000000000000000001000000" or (ip.startswith("0000000000000000FFFF0000") and ip.endswith("7F")): continue   # 127.x, ::1, ::ffff:127.x (hex little-endian)
+                    out.add(c[2])
+        except (OSError, ValueError, IndexError): return set()
         return out
     def mpris(self, *args):
         r = subprocess.run(["busctl", "--user", *args], capture_output=True, text=True, timeout=3)

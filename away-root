@@ -24,9 +24,9 @@ case "${1:-status}" in
 install)
   U=${SUDO_USER:-${PKEXEC_UID:+$(id -nu "$PKEXEC_UID")}}; U=${U:-${AAUSER:-}}; [ -n "$U" ] || { echo "usuario nao identificado"; exit 1; }
   [[ "$U" =~ ^[a-z_][a-z0-9_-]*$ ]] || { echo "nome de usuario invalido para o sudoers: $U"; exit 1; }
-  for f in away-tune away-input away-boot away-root; do [ -f "$SRC/$f" ] || { echo "falta $SRC/$f"; exit 1; }; done
+  for f in away-tune away-input away-boot away-suspend away-root; do [ -f "$SRC/$f" ] || { echo "falta $SRC/$f"; exit 1; }; done
   mkdir -p "$LIB" "$ETC" "$VAR" "$R/etc/systemd/system" "$R/etc/sudoers.d"
-  for f in away-tune away-input away-boot away-root; do install -o root -g root -m 755 "$SRC/$f" "$LIB/$f" 2>/dev/null || install -m 755 "$SRC/$f" "$LIB/$f" || { echo "falhou ao copiar $f"; exit 1; }; done
+  for f in away-tune away-input away-boot away-suspend away-root; do install -o root -g root -m 755 "$SRC/$f" "$LIB/$f" 2>/dev/null || install -m 755 "$SRC/$f" "$LIB/$f" || { echo "falhou ao copiar $f"; exit 1; }; done
   [ -f "$ETC/desired" ] || setdesired suspend original
   cat > "$R/etc/systemd/system/adaptive-away-input.service" <<UNIT
 [Unit]
@@ -67,13 +67,13 @@ uninstall)
   if [ -x "$LIB/away-tune" ]; then sys "$LIB/away-tune" rollback || { echo "rollback dos ajustes falhou; nada foi removido (rode de novo ou reinicie)"; exit 1; }; fi
   if grep -qF -- "$BEG" "$LIM" 2>/dev/null; then limine_clean && sys limine-update || { echo "nao consegui restaurar o Limine; nada foi removido"; exit 1; }; fi
   sys systemctl disable --now adaptive-away-input.service; sys systemctl disable adaptive-away-boot.service
-  rm -f "$R/etc/systemd/sleep.conf.d/10-adaptive-away.conf" "$R/etc/sudoers.d/adaptive-away" \
+  rm -f "$R/etc/systemd/sleep.conf.d/10-adaptive-away.conf" "$R/etc/systemd/system/systemd-suspend.service.d/10-adaptive-away.conf" "$R/etc/sudoers.d/adaptive-away" \
         "$R/etc/systemd/system/adaptive-away-input.service" "$R/etc/systemd/system/adaptive-away-boot.service"
   sys systemctl daemon-reload; rm -rf "$LIB" "$ETC"; say "removido; suspensao original restaurada";;
 stage-suspend)
   case "${2:-}" in away|original) ;; *) echo "uso: stage-suspend away|original"; exit 1;; esac
   [ -x "$LIB/away-boot" ] || { echo "instale primeiro"; exit 1; }
-  setdesired suspend "$2"; say "suspensao agendada: $2 (vale apos reiniciar)";;
+  setdesired suspend "$2"; [ -n "$R" ] || "$LIB/away-boot"; say "suspensao: $2 (aplicado agora; tambem reaplicado a cada boot)";;
 stage-virtual)
   case "${2:-}" in on|off) ;; *) echo "uso: stage-virtual on|off [CONECTOR] [MODO]"; exit 1;; esac
   [ -f "$LIM" ] || { echo "$LIM nao existe (bootloader nao e o Limine?)"; exit 1; }
@@ -87,7 +87,7 @@ stage-virtual)
   else cp -a "$VAR/limine.default.prev" "$LIM"; sys limine-update; echo "limine-update falhou; configuracao anterior restaurada"; exit 1; fi;;
 status)
   echo "instalado: $([ -x "$LIB/away-root" ] && echo sim || echo nao)"
-  echo "suspend desejado: $(getdesired suspend)  aplicado: $([ -f "$R/etc/systemd/sleep.conf.d/10-adaptive-away.conf" ] && echo away || echo original)"
+  echo "suspend desejado: $(getdesired suspend)  aplicado: $([ -f "$R/etc/systemd/system/systemd-suspend.service.d/10-adaptive-away.conf" ] && echo away || echo original)"
   echo "virtual desejado: $(getdesired virtual)";;
 *) echo "uso: $0 install|uninstall|status|stage-suspend away|original|stage-virtual on|off"; exit 1;;
 esac

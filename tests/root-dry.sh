@@ -9,8 +9,8 @@ $R install >/dev/null 2>&1; ok "install cria libs, units e sudoers" '[ -x $T/usr
 ok "sudoers sem curinga e com maxperf enumerado" '! grep -q "\*" $T/etc/sudoers.d/adaptive-away && grep -q "set-maxperf 50" $T/etc/sudoers.d/adaptive-away && grep -q "set-turbo 1" $T/etc/sudoers.d/adaptive-away'
 ok "unit do input endurecida" 'grep -q "Restart=always" $T/etc/systemd/system/adaptive-away-input.service && grep -q NoNewPrivileges $T/etc/systemd/system/adaptive-away-input.service'
 AAUSER='bad user' $R install >/dev/null 2>&1; ok "usuario invalido recusado" '[ $? != 0 ] || ! AAUSER="a b" $R install'
-$R stage-suspend away >/dev/null; ./away-boot; ok "suspend away: drop-in criado" '[ -f $T/etc/systemd/sleep.conf.d/10-adaptive-away.conf ]'
-$R stage-suspend original >/dev/null; ./away-boot; ok "suspend original: drop-in removido" '[ ! -f $T/etc/systemd/sleep.conf.d/10-adaptive-away.conf ]'
+$R stage-suspend away >/dev/null; ./away-boot; ok "suspend away: drop-in criado" '[ -f $T/etc/systemd/system/systemd-suspend.service.d/10-adaptive-away.conf ] && grep -q away-suspend $T/etc/systemd/system/systemd-suspend.service.d/10-adaptive-away.conf'
+$R stage-suspend original >/dev/null; ./away-boot; ok "suspend original: drop-in removido" '[ ! -f $T/etc/systemd/system/systemd-suspend.service.d/10-adaptive-away.conf ]'
 $R stage-suspend banana >/dev/null 2>&1; ok "stage-suspend invalido recusado" '[ $? != 0 ] || ! $R stage-suspend banana'
 $R stage-virtual on HDMI-A-2 1920x1080@60 >/dev/null 2>&1; $R stage-virtual on HDMI-A-2 1920x1080@60 >/dev/null 2>&1
 ok "virtual on duas vezes: bloco unico" '[ "$(grep -c "video=HDMI-A-2:1920x1080@60e" $T/etc/default/limine)" = 1 ]'

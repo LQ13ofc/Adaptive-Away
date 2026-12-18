@@ -26,7 +26,7 @@ Depois de um `git pull` que mude `away-tune`, `away-input`, `away-boot` ou `away
 
 3. **Opcional, vale após reiniciar:**
 ```bash
-sudo ~/adaptive-away/away-root stage-suspend away     # desativa a suspensão real; volte com: original
+sudo ~/adaptive-away/away-root stage-suspend away     # o botão Suspender do KDE passa a entrar no Away (aplica na hora); volte com: original
 sudo ~/adaptive-away/away-root stage-virtual on       # monitor virtual (Limine) para o Sunshine
 away sunshine on                                      # integra o Sunshine; reinicie o Sunshine depois
 ```
@@ -42,6 +42,9 @@ away sunshine on                                      # integra o Sunshine; rein
 | `away sunshine on\|off\|status` | integração com o Sunshine (faz backup do `sunshine.conf`) |
 
 Configuração em `~/.config/adaptive-away/config.json` (recarrega sozinha). Campo inválido volta ao padrão; JSON quebrado é guardado em `config.json.bad`.
+
+## Botão Suspender do KDE
+`stage-suspend away` troca só o que o systemd executa no `systemd-suspend.service` (drop-in; o arquivo original fica intocado): em vez de suspender o hardware ele chama o `away-suspend`, que entra em Away 3 s depois. O botão continua no menu e a troca vale na hora; `stage-suspend original` desfaz. Limite conhecido: o NetworkManager derruba o Wi-Fi uns 5 s quando o botão é clicado (ele reage ao aviso de sono do logind e não há opção para ignorar). Depois volta com o mesmo IP. Entrar por `away enter` ou apagando a tela não causa isso. Para não acordar com o próprio clique, o Away ignora input físico nos primeiros 10 s (`wake_grace`).
 
 ## Jogo aberto com a tela apagada (sem stream)
 Roda devagar de propósito, só em Away e nunca durante stream. Quatro freios somados: perfil `power-saver`, turbo desligado, GPU em `low` e limite de CPU. Para um teto de fps de verdade, o perfil `game` também congela e descongela o jogo em ciclos de 100 ms (`duty` 0,35 = roda 35% do tempo, então o fps cai para cerca de 35% do que sobrar). Mede-se no `glxgears` sem vsync: 22 mil fps sem Away, 2,7 mil só com os freios, 950 com o ciclo. Ajuste `duty` do perfil `game` em `config.json` (1.0 desliga o congelamento). Tudo é descongelado ao sair, ao parar o serviço (`ExecStopPost`) e na partida seguinte após uma queda.

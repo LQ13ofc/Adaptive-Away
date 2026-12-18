@@ -37,7 +37,7 @@ DEFAULTS = {
     "cooldown": 30,                  # s de carga menor antes de baixar de perfil
     "screen_off_method": "dpms",     # "dpms" | "disable-output" (precisa do monitor virtual)
     "wake_only_physical": True,      # sai do Away so por teclado/mouse/controle fisico (precisa do helper)
-    "wake_grace": 1.0,               # s ignorados logo apos entrar (evita acordar pelo proprio clique)
+    "wake_grace": 10.0,              # s ignorados logo apos entrar (o clique em Suspender e a mao no mouse nao podem acordar)
     "respect_inhibitions": True,     # auto-entrada espera apps que inibem a ociosidade (video tocando, etc.)
     "inhibit_ignore": ["claude"],    # apps (regex no caminho/motivo) cuja inibicao e ignorada
     "power_model": {"other_w": 26.0, "psu_efficiency": 0.85},   # estimativa de tomada: resto do PC (placa, SSDs, ventoinhas, USB) e eficiencia da fonte

@@ -72,7 +72,7 @@ elif cmd == "doctor":
     sc = os.path.expanduser("~/.config/sunshine/sunshine.conf")
     print("Sunshine:", "integrado" if os.path.exists(sc) and "away-stream" in open(sc).read() else ("configurado, nao integrado (away sunshine on)" if os.path.exists(sc) else "nao encontrado"))
     cmdline = open("/proc/cmdline").read(); print("monitor virtual no kernel:", "sim" if "video=" in cmdline and ":" in cmdline.split("video=")[-1].split()[0] else "nao (stage-virtual on)")
-    print("suspensao:", "Away (suspend real desativado)" if os.path.exists("/etc/systemd/sleep.conf.d/10-adaptive-away.conf") else "original")
+    print("suspensao:", "Away (botao Suspender chama o Away)" if os.path.exists("/etc/systemd/system/systemd-suspend.service.d/10-adaptive-away.conf") else "original")
     sys.exit(0 if ok_all else 1)
 elif cmd == "sunshine":
     sub = sys.argv[2] if len(sys.argv) > 2 else "status"

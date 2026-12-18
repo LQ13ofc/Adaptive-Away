@@ -50,6 +50,12 @@ Configuração em `~/.config/adaptive-away/config.json` (recarrega sozinha). Cam
 - `away-root`: instala/remove; agenda troca da suspensão e do monitor virtual, que só valem após reiniciar.
 - `away-stream`: hook do Sunshine; usa o monitor virtual se existir, senão acende o físico.
 
+## O que aprendi com o suspender original
+- Fluxo: o PowerDevil (KDE) trata as teclas Power/Sleep e chama o logind; este avisa quem tem trava de sleep (NetworkManager, UPower, KWin) e só então `systemd-suspend` põe o PC em S3 (`/sys/power/state=mem`, `mem_sleep=deep`). Fontes de acordar: USB (`XHC`), LAN (`GLAN`), PCIe.
+- Por isso suspender congela o Sunshine, o SSH e as tarefas, e o NetworkManager derruba a rede. O Away não passa por esse caminho.
+- Do original reaproveitei: respeitar inibidores (a auto-entrada espera apps que pedem tela acordada, como vídeo; ignora o `claude`, configurável em `inhibit_ignore`), e acordar por periférico físico (aqui o `away-input` avisa o daemon na hora, sem esperar o próximo ciclo).
+- Dica: configure no KDE o botão Power/Sleep para "Desligar a tela"; o Away entra sozinho depois de `enter_delay` segundos e sai quando a tela acende.
+
 ## Desfazer
 - `away emergency` restaura na hora. `away off` para o daemon.
 - `sudo ~/adaptive-away/away-root uninstall`: reverte os ajustes, o Limine e a suspensão e remove tudo. Se não conseguir reverter, aborta sem remover nada.

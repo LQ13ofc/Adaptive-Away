@@ -204,7 +204,9 @@ class Daemon:
                 msg = repr(e)
                 if msg != last_err or time.time() - last_err_t > 60: log(f"ERRO no tick: {msg}"); last_err, last_err_t = msg, time.time()
             # dorme ate o proximo tick OU ate chegar um comando no socket (zero acordadas enquanto nada acontece)
-            r, _, _ = select.select([self.sock], [], [], 2 if self.mode == "away" else 4)
+            # logo apos entrar o tick e curto: um toque durante a folga (wake_grace) nao pode esperar 2 s para ser notado
+            fast = self.mode == "away" and time.time() - self.enter_ts < self.cfg["wake_grace"] + 1
+            r, _, _ = select.select([self.sock], [], [], 0.3 if fast else 2 if self.mode == "away" else 4)
             if r:
                 try: self.pending = self.sock.recv(64).decode(errors="ignore").strip()
                 except OSError: pass

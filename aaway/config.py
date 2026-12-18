@@ -75,8 +75,16 @@ def _num(v, default, lo=None, hi=None):
     if hi is not None: v = min(hi, v)
     return v
 
+def _rx(x):
+    """Regex valida (sem aviso de 'conjunto aninhado' etc.) ou o texto literal escapado."""
+    import warnings
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")
+        try: re.compile(x); return x
+        except (re.error, Warning): return re.escape(x)
 def sanitize(cfg):
     """Valor invalido em config.json nunca derruba o daemon: volta ao padrao daquele campo."""
+    cfg["profiles"] = {k: v for k, v in cfg["profiles"].items() if k in PROFILES}      # id desconhecido (so poderia faltar campo) e descartado
     for pid, p in cfg["profiles"].items():
         d = PROFILES.get(pid, {})
         if p.get("ppd") not in ("power-saver", "balanced", "performance"): p["ppd"] = d.get("ppd", "balanced")
@@ -90,6 +98,7 @@ def sanitize(cfg):
         cfg[k] = _num(cfg.get(k), D[k], lo, hi)
     for k, dv in D["thresholds"].items():
         cpu = k.endswith(("_core", "_avg")); cfg["thresholds"][k] = _num(cfg["thresholds"].get(k), dv, 1 if cpu or k.endswith("_gpu") else 0, 100 if cpu or k.endswith("_gpu") else 1e7)
+    cfg["thresholds"] = {k: cfg["thresholds"][k] for k in D["thresholds"]}      # chaves desconhecidas saem
     th = cfg["thresholds"]
     for a, b in (("heavy", "moderate"), ("moderate", "light")):       # ordem coerente: pesado > moderado > leve
         for m in ("core", "avg"):
@@ -104,16 +113,14 @@ def sanitize(cfg):
     ok = []
     for x in cfg["game_deny"]:
         x = str(x).strip()
-        try: re.compile(x)
-        except re.error: x = re.escape(x)       # regex invalida vira texto literal
+        x = _rx(x)       # regex invalida vira texto literal
         if x: ok.append(x)
     cfg["game_deny"] = ok
     if not isinstance(cfg.get("inhibit_ignore"), list): cfg["inhibit_ignore"] = list(D["inhibit_ignore"])
     ig = []
     for x in cfg["inhibit_ignore"]:
         x = str(x).strip()
-        try: re.compile(x)
-        except re.error: x = re.escape(x)
+        x = _rx(x)
         if x: ig.append(x)
     cfg["inhibit_ignore"] = ig
     return cfg

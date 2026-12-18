@@ -133,4 +133,19 @@ CL["v"] = {"10.0.0.2:40009"}; d.enter_ts -= 20; d.tick(); check("13 novo cliente
 open(f"{T}/run/last-input", "w").write(f"{time.time() + 1:.3f}"); d.sun_wake -= 11; d.tick()
 check("13 se alguem sentou (input fisico) nao volta ao Away", d.mode == "normal" and d.sun_wake == 0)
 
+# 14 parse do ss (streaming e clientes) com saidas reais e estranhas
+def with_ss(out, rc=0):
+    real = M.subprocess.run
+    M.subprocess.run = lambda a, **k: subprocess.CompletedProcess(a, rc, out, "") if a[0] == "ss" else real(a, **k)
+    return real
+dd = M.Daemon.__new__(M.Daemon)
+real = with_ss('UNCONN 0 0 0.0.0.0:47998 0.0.0.0:* users:(("sunshine",pid=1,fd=9))\nUNCONN 0 0 [::]:47999 [::]:* users:(("sunshine",pid=1,fd=10))\n'); r1 = dd.streaming(); M.subprocess.run = real
+check("14 sessao UDP do sunshine = streaming", r1 is True)
+real = with_ss('UNCONN 0 0 0.0.0.0:47998 0.0.0.0:* users:(("other",pid=1,fd=9))\nUNCONN 0 0 0.0.0.0:5353 0.0.0.0:* users:(("sunshine",pid=1,fd=3))\n'); r2 = dd.streaming(); M.subprocess.run = real
+check("14 porta certa de outro processo / sunshine em outra porta = nao streaming", r2 is False)
+real = with_ss("lixo\n\n   \nUNCONN\n"); r3 = dd.streaming(); M.subprocess.run = real
+check("14 saida do ss malformada nao levanta", r3 is False)
+real = with_ss("TIME-WAIT 0 0 192.168.50.56:47989 192.168.50.144:51227\nESTAB 0 0 192.168.50.56:47984 [::ffff:192.168.50.7]:40000\nESTAB 0 0 127.0.0.1:47989 127.0.0.1:5000\nESTAB 0 0 [::1]:47989 [::1]:5001\nLISTEN 0 4096 0.0.0.0:47989 0.0.0.0:*\nESTAB 0 0 [::ffff:127.0.0.1]:47989 [::ffff:127.0.0.1]:7\n"); c = dd.sunshine_clients(); M.subprocess.run = real
+check("14 clientes: LAN conta (ip:porta, v4 e v6-mapeado); loopback e LISTEN nao", c == {"192.168.50.144:51227", "[::ffff:192.168.50.7]:40000"}, str(c))
+
 print("\nFALHAS:", fails if fails else "nenhuma"); sys.exit(1 if fails else 0)

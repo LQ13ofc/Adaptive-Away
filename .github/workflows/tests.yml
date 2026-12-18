@@ -23,6 +23,8 @@ jobs:
         run: python3 tests/input-e2e.py
       - name: away-suspend e away power
         run: bash tests/suspend.sh
+      - name: fuzz do config
+        run: python3 tests/fuzz-config.py 1 && python3 tests/fuzz-config.py 2
       - name: away-stream
         run: bash tests/stream.sh
       - name: away sunshine

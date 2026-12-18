@@ -21,6 +21,8 @@ jobs:
         run: bash tests/root-dry.sh
       - name: away-input (dispositivos falsos)
         run: python3 tests/input-e2e.py
+      - name: away-suspend e away power
+        run: bash tests/suspend.sh
       - name: away-stream
         run: bash tests/stream.sh
       - name: away sunshine

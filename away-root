@@ -73,7 +73,7 @@ uninstall)
 stage-suspend)
   case "${2:-}" in away|original) ;; *) echo "uso: stage-suspend away|original"; exit 1;; esac
   [ -x "$LIB/away-boot" ] || { echo "instale primeiro"; exit 1; }
-  setdesired suspend "$2"; [ -n "$R" ] || "$LIB/away-boot"; say "suspensao: $2 (aplicado agora; tambem reaplicado a cada boot)";;
+  setdesired suspend "$2"; [ -n "$R" ] || "$LIB/away-boot" || { echo "FALHOU ao aplicar a suspensao (veja $VAR/boot.log); nada mudou"; exit 1; }; say "suspensao: $2 (aplicado agora; tambem reaplicado a cada boot)";;
 stage-virtual)
   case "${2:-}" in on|off) ;; *) echo "uso: stage-virtual on|off [CONECTOR] [MODO]"; exit 1;; esac
   [ -f "$LIM" ] || { echo "$LIM nao existe (bootloader nao e o Limine?)"; exit 1; }

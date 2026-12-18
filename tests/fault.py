@@ -113,4 +113,10 @@ cleanup(); json.dump({"screen_off_method": "disable-output", "wake_grace": 1}, o
 d.pending = "enter"; d.tick(); d.enter_ts -= 5; open(f"{T}/run/last-input", "w").write(f"{time.time():.3f}"); d.tick()
 check("11 input fisico sai do Away", d.mode == "normal", f"mode={d.mode} helper={d.helper_ok()} virtual={d.virtual_mode()}")
 
+# 12 folga de 10 s: input fisico logo apos entrar (clique em Suspender, mao no mouse) NAO acorda; depois da folga acorda
+cleanup(); json.dump({"screen_off_method": "disable-output"}, open(f"{T}/cfg.json", "w")); d = new(); heartbeat()
+d.pending = "enter"; d.tick(); check("12 folga padrao e 10 s", d.cfg["wake_grace"] == 10.0)
+open(f"{T}/run/last-input", "w").write(f"{d.enter_ts + 4:.3f}"); d.tick(); check("12 input aos 4 s e ignorado", d.mode == "away")
+open(f"{T}/run/last-input", "w").write(f"{d.enter_ts + 11:.3f}"); d.tick(); check("12 input aos 11 s acorda", d.mode == "normal")
+
 print("\nFALHAS:", fails if fails else "nenhuma"); sys.exit(1 if fails else 0)

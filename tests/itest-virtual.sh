@@ -29,6 +29,10 @@ json.dump(st,open(S,"w"))
 EOF
 chmod +x $T/bin/kscreen-doctor
 printf '{"screen_off_method":"disable-output","wake_grace":1,"cooldown":4}' > $T/cfg.json
+# sudo e away-tune FALSOS: o teste nunca toca no sistema real (so registra o que o daemon pediu)
+printf '#!/bin/bash\necho "$@" >> %s/tune.log\n' "$T" > $T/bin/away-tune
+printf '#!/bin/bash\nwhile [ "${1#-}" != "$1" ]; do [ "$1" = -l ] && exit 0; shift; done; exec "$@"\n' > $T/bin/sudo; chmod +x $T/bin/away-tune $T/bin/sudo
+export AWAY_TUNE=$T/bin/away-tune
 export PATH=$T/bin:$PATH AWAY_RT=$T/rt AWAY_RUNDIR=$T/run AWAY_DRM=$T/drm AWAY_CFG=$T/cfg.json
 cmd() { python3 -c "import socket,sys;s=socket.socket(socket.AF_UNIX,socket.SOCK_DGRAM);s.sendto(sys.argv[1].encode(),sys.argv[2])" "$1" "$T/rt/away.sock"; }
 phys() { cat $T/drm/card1-DP-1/enabled; }; virt() { cat $T/drm/card1-HDMI-A-2/enabled; }
@@ -53,5 +57,6 @@ echo '{{{' > $T/cfg.json
 ok "8 JSON quebrado: guardado em .bad, daemon vivo" '[ -f $T/cfg.json.bad ] && kill -0 $D'
 cmd enter; ok "9 enter apos config quebrada (padrao = dpms): tela apaga" '[ "$(cat $T/drm/card1-DP-1/dpms)" = Off ]'
 kill -TERM $D; ok "10 parar o servico durante o away acende a tela" '[ "$(cat $T/drm/card1-DP-1/dpms)" = On ]'
+ok "11 ajustes de root passaram so pelo away-tune falso (apply e rollback pedidos)" 'grep -q "^apply" $T/tune.log && grep -q "^rollback" $T/tune.log'
 echo "--- log"; cut -c1-110 $T/d.log | tail -12
 [ $fail = 0 ] && echo "TUDO OK" || { echo "HA FALHAS"; exit 1; }

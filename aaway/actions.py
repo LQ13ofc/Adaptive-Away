@@ -4,7 +4,7 @@ from aaway.limiter import Limiter
 
 CGROOT = os.environ.get("AWAY_CGROOT", "/sys/fs/cgroup")
 
-TUNE = "/usr/local/lib/adaptive-away/away-tune"
+TUNE = os.environ.get("AWAY_TUNE", "/usr/local/lib/adaptive-away/away-tune")   # testes apontam para um falso: nunca tocam no sistema real
 
 def sh(*a, timeout=15):
     try: return subprocess.run(a, capture_output=True, text=True, timeout=timeout)
@@ -65,7 +65,8 @@ class Actions:
         if unit not in self._cg:
             r = self.run("systemctl", "--user", "show", "-p", "ControlGroup", "--value", unit)
             cg = r.stdout.strip() if r.returncode == 0 else ""
-            self._cg[unit] = f"{CGROOT}{cg}/cgroup.freeze" if cg.startswith("/") else None
+            if not cg.startswith("/"): return None          # falha momentanea nao pode desligar o limitador desta unidade para sempre
+            self._cg[unit] = f"{CGROOT}{cg}/cgroup.freeze"
         return self._cg[unit]
 
     def throttle(self, unit, quota):

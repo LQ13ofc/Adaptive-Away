@@ -107,6 +107,14 @@ fa = f"{CG}/sumiu/a.freeze"; L3 = Limiter(lambda m: None); L3.set([fa, fb], 0.5)
 check("cgroup que sumiu nao derruba nem trava o limitador", L3._t.is_alive() and fa not in L3.paths); L3.clear()
 check("duty fora da faixa e corrigido", C.sanitize(C._merge(C.DEFAULTS, {"profiles": {"game": {"duty": 99}}}))["profiles"]["game"]["duty"] == 1.0)
 
+# ---- cgfreeze: falha momentanea nao fica no cache
+okr = {"v": False}
+def fcg(*a, timeout=15): return subprocess.CompletedProcess(a, 0 if okr["v"] else 1, "/user.slice/app-x.scope\n" if okr["v"] else "", "")
+ac = Actions(runner=fcg)
+check("cgfreeze: falha devolve None", ac.cgfreeze("x.scope") is None)
+okr["v"] = True
+check("cgfreeze: tenta de novo e acha depois da falha", (ac.cgfreeze("x.scope") or "").endswith("/user.slice/app-x.scope/cgroup.freeze"))
+
 # ---- Sampler com /proc estranho
 P = tempfile.mkdtemp(); os.makedirs(f"{P}/net")
 open(f"{P}/stat", "w").write("cpu  1 2 3 4 5 6 7 8\ncpu0 1 2\ncpu1 a b c d e f g h\ncpu2 10 0 10 100 0 0 0 0\n")

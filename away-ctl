@@ -19,13 +19,13 @@ elif cmd == "status":
     print("sinais:", s["signals"] or "-"); print("jogo limitado:", s["throttled"] or "-")
 elif cmd == "power":
     secs = float(sys.argv[2]) if len(sys.argv) > 2 else 20.0
-    tune = "/usr/local/lib/adaptive-away/away-tune"
+    tune = os.environ.get("AWAY_TUNE", "/usr/local/lib/adaptive-away/away-tune")
     def rapl():
         r = subprocess.run(["sudo", "-n", tune, "power"], capture_output=True, text=True, timeout=10)
         if r.returncode != 0: print("sem regra sudo para leitura de energia: rode  sudo ./away-root install  de novo"); sys.exit(1)
         return time.time(), {l.split()[0]: (int(l.split()[1]), int(l.split()[2])) for l in r.stdout.splitlines() if len(l.split()) == 3}
     import glob
-    gp = glob.glob("/sys/class/drm/card*/device/hwmon/hwmon*/power1_average")
+    gp = glob.glob(os.environ.get("AWAY_GPU_GLOB", "/sys/class/drm/card*/device/hwmon/hwmon*/power1_average"))
     t0, e0 = rapl(); gw = []
     while time.time() - t0 < secs:
         for p in gp:

@@ -5,14 +5,18 @@
 RUN=${AWAY_USERRT:-/run/user}
 send() { python3 - "$RUN" <<'PY'
 import glob, socket, sys
+n = 0
 for p in glob.glob(sys.argv[1] + "/*/away.sock"):
     try:
-        s = socket.socket(socket.AF_UNIX, socket.SOCK_DGRAM); s.sendto(b"enter", p)
+        s = socket.socket(socket.AF_UNIX, socket.SOCK_DGRAM); s.sendto(b"enter", p); n += 1
     except OSError: pass
+sys.exit(0 if n else 1)
 PY
 }
+nodaemon() { logger -p user.err -t adaptive-away "Suspender pedido, mas nenhum away-daemon respondeu (away off? servico parado?): nada foi feito"; }
 case "${1:-}" in
-  send) send;;
-  *) logger -t adaptive-away "suspender pedido: entrando em Away no lugar"
-     systemd-run -q --on-active=3s --unit=adaptive-away-enter-late "$0" send || send;;
+  send) send || nodaemon;;
+  *) ls "$RUN"/*/away.sock >/dev/null 2>&1 || { nodaemon; exit 1; }     # unidade falha: o KDE/logind veem o erro em vez de "nada aconteceu"
+     logger -t adaptive-away "suspender pedido: entrando em Away no lugar"
+     systemd-run -q --on-active=3s --unit=adaptive-away-enter-late "$0" send || send || nodaemon;;
 esac

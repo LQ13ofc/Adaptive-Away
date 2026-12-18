@@ -38,6 +38,8 @@ DEFAULTS = {
     "screen_off_method": "dpms",     # "dpms" | "disable-output" (precisa do monitor virtual)
     "wake_only_physical": True,      # sai do Away so por teclado/mouse/controle fisico (precisa do helper)
     "wake_grace": 10.0,              # s ignorados logo apos entrar (o clique em Suspender e a mao no mouse nao podem acordar)
+    "sunshine_wake": True,           # Away: cliente Moonlight conectando acende o monitor ANTES do Sunshine testar a captura
+    "sunshine_idle": 60.0,           # s sem stream nem input depois desse acordar para voltar ao Away
     "respect_inhibitions": True,     # auto-entrada espera apps que inibem a ociosidade (video tocando, etc.)
     "inhibit_ignore": ["claude"],    # apps (regex no caminho/motivo) cuja inibicao e ignorada
     "power_model": {"other_w": 26.0, "psu_efficiency": 0.85},   # estimativa de tomada: resto do PC (placa, SSDs, ventoinhas, USB) e eficiencia da fonte
@@ -84,7 +86,7 @@ def sanitize(cfg):
         if not (p.get("turbo") is None or isinstance(p.get("turbo"), bool)): p["turbo"] = None
         if p.get("cpu_quota") and not re.fullmatch(r"\d{1,4}%", str(p["cpu_quota"])): p["cpu_quota"] = "100%"
     D = DEFAULTS
-    for k, lo, hi in (("auto_enter_minutes", 0, 1440), ("enter_delay", 1, 3600), ("cooldown", 1, 3600), ("wake_grace", 0, 30)):
+    for k, lo, hi in (("auto_enter_minutes", 0, 1440), ("enter_delay", 1, 3600), ("cooldown", 1, 3600), ("wake_grace", 0, 30), ("sunshine_idle", 10, 3600)):
         cfg[k] = _num(cfg.get(k), D[k], lo, hi)
     for k, dv in D["thresholds"].items():
         cpu = k.endswith(("_core", "_avg")); cfg["thresholds"][k] = _num(cfg["thresholds"].get(k), dv, 1 if cpu or k.endswith("_gpu") else 0, 100 if cpu or k.endswith("_gpu") else 1e7)
@@ -92,7 +94,7 @@ def sanitize(cfg):
     for a, b in (("heavy", "moderate"), ("moderate", "light")):       # ordem coerente: pesado > moderado > leve
         for m in ("core", "avg"):
             if th[f"{a}_{m}"] <= th[f"{b}_{m}"]: th[f"{a}_{m}"] = D["thresholds"][f"{a}_{m}"]; th[f"{b}_{m}"] = D["thresholds"][f"{b}_{m}"]
-    for k in ("enabled", "wake_only_physical", "root_tweaks", "respect_inhibitions"):
+    for k in ("enabled", "wake_only_physical", "root_tweaks", "respect_inhibitions", "sunshine_wake"):
         if not isinstance(cfg.get(k), bool): cfg[k] = D[k]
     if cfg.get("screen_off_method") not in ("dpms", "disable-output"): cfg["screen_off_method"] = "dpms"
     vm = cfg["virtual_monitor"]

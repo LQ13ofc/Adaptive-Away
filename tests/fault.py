@@ -44,6 +44,7 @@ def new():
     d = M.Daemon(); d.act.run = fake; d.screen.run = fake; d.act._root_ok = True
     d.act.root = lambda *a: True
     return d
+def phys_dpms(): return open(f"{T}/drm/card1-DP-1/dpms").read()
 def phys(): return open(f"{T}/drm/card1-DP-1/enabled").read()
 def heartbeat(): open(f"{T}/run/helper", "w").write("1")
 def cleanup():
@@ -118,5 +119,17 @@ cleanup(); json.dump({"screen_off_method": "disable-output"}, open(f"{T}/cfg.jso
 d.pending = "enter"; d.tick(); check("12 folga padrao e 10 s", d.cfg["wake_grace"] == 10.0)
 open(f"{T}/run/last-input", "w").write(f"{d.enter_ts + 4:.3f}"); d.tick(); check("12 input aos 4 s e ignorado", d.mode == "away")
 open(f"{T}/run/last-input", "w").write(f"{d.enter_ts + 11:.3f}"); d.tick(); check("12 input aos 11 s acorda", d.mode == "normal")
+
+# 13 cliente Moonlight conectando em Away: acende o monitor antes da captura; sem stream nem input volta ao Away
+cleanup(); os.path.exists(f"{T}/run/last-input") and os.remove(f"{T}/run/last-input"); json.dump({"screen_off_method": "dpms", "sunshine_idle": 10}, open(f"{T}/cfg.json", "w")); d = new(); heartbeat()
+CL = {"v": {"10.0.0.2"}}; d.sunshine_clients = lambda: set(CL["v"])
+d.pending = "enter"; d.tick(); check("13 conexao ja existente ao entrar nao acorda", d.mode == "away"); d.tick(); check("13 ...nem no tick seguinte", d.mode == "away", f"mode={d.mode} log={LOG[-3:]}")
+CL["v"] = {"10.0.0.2", "10.0.0.9"}; d.tick()
+check("13 cliente novo acorda e acende o monitor", d.mode == "normal" and d.sun_wake > 0 and phys_dpms() == "On", f"mode={d.mode}")
+d.tick(); check("13 logo depois continua acordado", d.mode == "normal")
+d.sun_wake -= 11; d.sun_last -= 11; d.tick(); check("13 sem stream nem input apos sunshine_idle: volta ao Away", d.mode == "away" and d.sun_wake == 0)
+CL["v"] = {"10.0.0.2", "10.0.0.9", "10.0.0.7"}; d.enter_ts -= 20; d.tick(); check("13 novo cliente acorda de novo", d.mode == "normal")
+open(f"{T}/run/last-input", "w").write(f"{time.time() + 1:.3f}"); d.sun_wake -= 11; d.tick()
+check("13 se alguem sentou (input fisico) nao volta ao Away", d.mode == "normal" and d.sun_wake == 0)
 
 print("\nFALHAS:", fails if fails else "nenhuma"); sys.exit(1 if fails else 0)

@@ -49,6 +49,8 @@ class Daemon:
         self.sampler, self.gpu = Sampler(), GpuClients(self.cfg["game_deny"])
         self.mode, self.profile, self.enter_ts, self.entered_by = "normal", None, 0.0, None
         self.low_since, self.off_since, self.last_reoff = 0.0, 0.0, 0.0
+        self.sun_seen, self.sun_wake, self.sun_last = set(), 0.0, 0.0
+        self.resume, self.resume_until = set(), 0.0
         self.sig, self.pending, self._vv, self._vt, self._gpu_seen = {}, "", False, 0.0, False
         self._it, self._inh = 0.0, False
         for f in (F_SOCK, F_CMD):        # comando velho gravado com o daemon parado nao pode disparar ao subir
@@ -58,15 +60,47 @@ class Daemon:
 
     # ---------- estado ----------
     def streaming(self):
-        if not os.path.exists(F_STREAM): return False
+        """Ha uma sessao de stream de verdade? O Sunshine so abre as portas UDP de video/controle/audio (47998-48000) enquanto um
+        cliente esta conectado. A marca away.stream NAO serve: o app "Desktop" do Sunshine continua rodando depois que o cliente sai,
+        entao o `undo` do away-stream nunca roda e a marca ficaria presa, bloqueando o Away."""
+        try:
+            r = subprocess.run(["ss", "-Hulnp"], capture_output=True, text=True, timeout=3)
+            if r.returncode != 0: raise OSError("ss")
+        except (OSError, subprocess.TimeoutExpired): return self._flag_streaming()
+        return any("sunshine" in l and l.split()[3].rsplit(":", 1)[-1] in ("47998", "47999", "48000") for l in r.stdout.splitlines() if len(l.split()) > 3)
+    def _flag_streaming(self):      # reserva (sem ss): marca + sunshine vivo
         try: age = time.time() - os.stat(F_STREAM).st_mtime
         except OSError: return False
-        # marca presa (o undo do Sunshine nunca rodou): stream de verdade nao dura 12 h sem reconectar
         if age > 12 * 3600 or subprocess.run(["pgrep", "-x", "sunshine"], capture_output=True).returncode != 0:
             try: os.remove(F_STREAM)
             except OSError: pass
-            log("marca de stream velha removida (sunshine parado)"); return False
+            return False
         return True
+    def sunshine_clients(self):
+        """Pares (cliente) com conexao recente (ativa ou TIME-WAIT, ~60 s) nas portas HTTP/HTTPS do Sunshine; loopback ignorado.
+        O Moonlight fala com 47989/47984 antes do /launch, e o Sunshine so testa a captura no /launch: da tempo de acender o monitor."""
+        try: r = subprocess.run(["ss", "-Htn", "( sport = :47984 or sport = :47989 )"], capture_output=True, text=True, timeout=3)
+        except (OSError, subprocess.TimeoutExpired): return set()
+        out = set()
+        for l in r.stdout.splitlines():
+            f = l.split()
+            if len(f) >= 5 and not f[4].startswith(("127.", "[::1]", "[::ffff:127.")): out.add(f[4].rsplit(":", 1)[0])
+        return out
+    def mpris(self, *args):
+        r = subprocess.run(["busctl", "--user", *args], capture_output=True, text=True, timeout=3)
+        return r.stdout if r.returncode == 0 else ""
+    def players_playing(self):
+        """Players MPRIS (Brave/YouTube, Spotify...) que estao tocando agora."""
+        try:
+            names = [l.split()[0] for l in self.mpris("list", "--no-legend", "--no-pager").splitlines() if l.startswith("org.mpris.MediaPlayer2.")]
+            return {n for n in names if '"Playing"' in self.mpris("get-property", n, "/org/mpris/MediaPlayer2", "org.mpris.MediaPlayer2.Player", "PlaybackStatus")}
+        except (OSError, subprocess.TimeoutExpired): return set()
+    def resume_players(self):
+        """O KDE pausa os players ao suspender. O Away nao e um suspend: o que tocava continua tocando."""
+        for n in list(self.resume):
+            if '"Paused"' in self.mpris("get-property", n, "/org/mpris/MediaPlayer2", "org.mpris.MediaPlayer2.Player", "PlaybackStatus"):
+                self.mpris("call", n, "/org/mpris/MediaPlayer2", "org.mpris.MediaPlayer2.Player", "Play"); log(f"player retomado apos o Suspender: {n}"); self.resume.discard(n)
+        if time.time() > self.resume_until: self.resume = set()
     def inhibited(self):
         """Algum app (video, apresentacao...) pede que o PC nao fique ocioso? Como o suspender original, a auto-entrada respeita isso.
         Consulta o PowerDevil; cache de 15 s. Inibicoes de apps em `inhibit_ignore` nao contam."""
@@ -104,6 +138,8 @@ class Daemon:
         open(F_ORIG, "w").write(orig)
         self.mode, self.entered_by, self.enter_ts, self.profile, self.low_since = "away", by, time.time(), None, 0.0
         log(f"Away ativo ({by}; perfil anterior {orig})")
+        self.sun_seen = self.sunshine_clients() if self.cfg["sunshine_wake"] else set()
+        self.resume, self.resume_until = self.players_playing(), time.time() + 12
         if self.cfg["root_tweaks"]: self.act.root("apply")
         if by != "external":
             v = self.cfg["virtual_monitor"]
@@ -149,6 +185,11 @@ class Daemon:
 
         if self.mode == "normal":
             if cmd == "enter": self.enter("command"); return
+            if self.sun_wake:       # acordamos por um cliente Moonlight: volta ao Away se ele nao chegou a transmitir e ninguem sentou
+                if streaming: self.sun_last = time.time()
+                if last_input > self.sun_wake: self.sun_wake = 0.0
+                elif time.time() - max(self.sun_wake, self.sun_last) > self.cfg["sunshine_idle"] and not streaming:
+                    self.sun_wake = 0.0; self.enter("sunshine ocioso"); return
             am = self.cfg["auto_enter_minutes"]
             if am > 0 and self.helper_ok() and last_input and time.time() - last_input > am * 60 and not streaming and not self.inhibited(): self.enter("auto"); return
             if self.screen.all_off() and not streaming:
@@ -158,6 +199,7 @@ class Daemon:
             return
 
         # ---- em Away ----
+        if self.resume: self.resume_players()
         phys_wake = self.cfg["wake_only_physical"] and self.helper_ok() and self.entered_by != "external"
         if phys_wake:
             if last_input > self.enter_ts + self.cfg["wake_grace"]: self.leave(f"input fisico, resposta em {time.time() - last_input:.1f} s"); return
@@ -167,6 +209,8 @@ class Daemon:
         else:
             if self.screen.any_on(ignore=self.cfg["virtual_monitor"]["connector"]) and (self.entered_by == "external" or time.time() - self.enter_ts > self.cfg["wake_grace"]):
                 self.leave("monitor aceso"); return
+        if self.cfg["sunshine_wake"] and not virtual and not streaming and self.sunshine_clients() - self.sun_seen:
+            self.sun_wake = self.sun_last = time.time(); self.leave("cliente Moonlight conectando (acende o monitor antes da captura)"); return
         if streaming and not virtual:       # sem monitor virtual o stream precisa do monitor fisico aceso
             self.leave("stream"); return
 

@@ -122,13 +122,14 @@ open(f"{T}/run/last-input", "w").write(f"{d.enter_ts + 11:.3f}"); d.tick(); chec
 
 # 13 cliente Moonlight conectando em Away: acende o monitor antes da captura; sem stream nem input volta ao Away
 cleanup(); os.path.exists(f"{T}/run/last-input") and os.remove(f"{T}/run/last-input"); json.dump({"screen_off_method": "dpms", "sunshine_idle": 10}, open(f"{T}/cfg.json", "w")); d = new(); heartbeat()
-CL = {"v": {"10.0.0.2"}}; d.sunshine_clients = lambda: set(CL["v"])
+CL = {"v": {"10.0.0.2:40000"}}; d.sunshine_clients = lambda: set(CL["v"])
 d.pending = "enter"; d.tick(); check("13 conexao ja existente ao entrar nao acorda", d.mode == "away"); d.tick(); check("13 ...nem no tick seguinte", d.mode == "away", f"mode={d.mode} log={LOG[-3:]}")
-CL["v"] = {"10.0.0.2", "10.0.0.9"}; d.tick()
-check("13 cliente novo acorda e acende o monitor", d.mode == "normal" and d.sun_wake > 0 and phys_dpms() == "On", f"mode={d.mode}")
+CL["v"] = {"10.0.0.2:40000", "10.0.0.2:40001"}; d.tick()
+check("13 conexao nova do MESMO cliente (porta nova) acorda e acende o monitor", d.mode == "normal" and d.sun_wake > 0 and phys_dpms() == "On", f"mode={d.mode}")
 d.tick(); check("13 logo depois continua acordado", d.mode == "normal")
-d.sun_wake -= 11; d.sun_last -= 11; d.tick(); check("13 sem stream nem input apos sunshine_idle: volta ao Away", d.mode == "away" and d.sun_wake == 0)
-CL["v"] = {"10.0.0.2", "10.0.0.9", "10.0.0.7"}; d.enter_ts -= 20; d.tick(); check("13 novo cliente acorda de novo", d.mode == "normal")
+d.sun_wake -= 11; d.sun_last -= 11; d.tick(); check("13 cliente ainda conectado: nao volta ao Away", d.mode == "normal")
+CL["v"] = set(); d.sun_wake -= 11; d.sun_last -= 11; d.tick(); check("13 sem stream, sem cliente e sem input apos sunshine_idle: volta ao Away", d.mode == "away" and d.sun_wake == 0)
+CL["v"] = {"10.0.0.2:40009"}; d.enter_ts -= 20; d.tick(); check("13 novo cliente acorda de novo", d.mode == "normal")
 open(f"{T}/run/last-input", "w").write(f"{time.time() + 1:.3f}"); d.sun_wake -= 11; d.tick()
 check("13 se alguem sentou (input fisico) nao volta ao Away", d.mode == "normal" and d.sun_wake == 0)
 

@@ -77,14 +77,15 @@ class Daemon:
             return False
         return True
     def sunshine_clients(self):
-        """Pares (cliente) com conexao recente (ativa ou TIME-WAIT, ~60 s) nas portas HTTP/HTTPS do Sunshine; loopback ignorado.
+        """Conexoes (cliente:porta) recentes (ativas ou TIME-WAIT, ~60 s) nas portas HTTP/HTTPS do Sunshine; loopback ignorado.
+        Cada conexao nova tem porta de origem nova, entao um cliente que ja apareceu antes de entrar em Away ainda e detectado.
         O Moonlight fala com 47989/47984 antes do /launch, e o Sunshine so testa a captura no /launch: da tempo de acender o monitor."""
-        try: r = subprocess.run(["ss", "-Htn", "( sport = :47984 or sport = :47989 )"], capture_output=True, text=True, timeout=3)
+        try: r = subprocess.run(["ss", "-Htan", "( sport = :47984 or sport = :47989 )"], capture_output=True, text=True, timeout=3)
         except (OSError, subprocess.TimeoutExpired): return set()
         out = set()
         for l in r.stdout.splitlines():
             f = l.split()
-            if len(f) >= 5 and not f[4].startswith(("127.", "[::1]", "[::ffff:127.")): out.add(f[4].rsplit(":", 1)[0])
+            if len(f) >= 5 and f[0] != "LISTEN" and not f[4].startswith(("127.", "[::1]", "[::ffff:127.")): out.add(f[4])
         return out
     def mpris(self, *args):
         r = subprocess.run(["busctl", "--user", *args], capture_output=True, text=True, timeout=3)
@@ -138,14 +139,14 @@ class Daemon:
         open(F_ORIG, "w").write(orig)
         self.mode, self.entered_by, self.enter_ts, self.profile, self.low_since = "away", by, time.time(), None, 0.0
         log(f"Away ativo ({by}; perfil anterior {orig})")
-        self.sun_seen = self.sunshine_clients() if self.cfg["sunshine_wake"] else set()
+        self.sun_seen, self.sun_wake = (self.sunshine_clients() if self.cfg["sunshine_wake"] else set()), 0.0
         self.resume, self.resume_until = self.players_playing(), time.time() + 12
         if self.cfg["root_tweaks"]: self.act.root("apply")
         if by != "external":
             v = self.cfg["virtual_monitor"]
             try: self.screen.off(self.cfg["screen_off_method"], v["connector"], v["mode"])
             except Exception as e: log(f"ERRO ao apagar monitor ({e!r}); desfazendo"); self.leave("falha ao apagar")
-    def leave(self, why):
+    def leave(self, why, light=False):
         self.off_since = 0.0        # sem isso, tela ainda apagada por fora reentraria em Away na hora
         if self.mode != "away" and not os.path.exists(F_ORIG):
             if self.screen.saved:   # so sobrou monitor fisico desativado (acender falhou antes): acende, sem mexer em perfil
@@ -155,7 +156,7 @@ class Daemon:
         v = self.cfg.get("virtual_monitor", {}); orig = "performance"
         # cada passo e independente: uma falha nao pode impedir os outros nem deixar o modo preso em away
         try:
-            if self.entered_by != "external" or self.screen.saved: self.screen.on(self.cfg["screen_off_method"], v.get("connector"))
+            if light or self.entered_by != "external" or self.screen.saved: self.screen.on(self.cfg["screen_off_method"], v.get("connector"))
         except Exception as e: log(f"ERRO ao acender monitor: {e!r}")
         try:
             orig = open(F_ORIG).read().strip() or "performance"
@@ -186,7 +187,7 @@ class Daemon:
         if self.mode == "normal":
             if cmd == "enter": self.enter("command"); return
             if self.sun_wake:       # acordamos por um cliente Moonlight: volta ao Away se ele nao chegou a transmitir e ninguem sentou
-                if streaming: self.sun_last = time.time()
+                if streaming or self.sunshine_clients(): self.sun_last = time.time()      # cliente ainda conectado (app aberto): nao volta ao Away apagando a tela embaixo dele
                 if last_input > self.sun_wake: self.sun_wake = 0.0
                 elif time.time() - max(self.sun_wake, self.sun_last) > self.cfg["sunshine_idle"] and not streaming:
                     self.sun_wake = 0.0; self.enter("sunshine ocioso"); return
@@ -210,7 +211,7 @@ class Daemon:
             if self.screen.any_on(ignore=self.cfg["virtual_monitor"]["connector"]) and (self.entered_by == "external" or time.time() - self.enter_ts > self.cfg["wake_grace"]):
                 self.leave("monitor aceso"); return
         if self.cfg["sunshine_wake"] and not virtual and not streaming and self.sunshine_clients() - self.sun_seen:
-            self.sun_wake = self.sun_last = time.time(); self.leave("cliente Moonlight conectando (acende o monitor antes da captura)"); return
+            self.sun_wake = self.sun_last = time.time(); self.leave("cliente Moonlight conectando (acende o monitor antes da captura)", light=True); return
         if streaming and not virtual:       # sem monitor virtual o stream precisa do monitor fisico aceso
             self.leave("stream"); return
 
@@ -259,7 +260,8 @@ class Daemon:
             # dorme ate o proximo tick OU ate chegar um comando no socket (zero acordadas enquanto nada acontece)
             # logo apos entrar o tick e curto: um toque durante a folga (wake_grace) nao pode esperar 2 s para ser notado
             fast = self.mode == "away" and time.time() - self.enter_ts < self.cfg["wake_grace"] + 1
-            r, _, _ = select.select([self.sock], [], [], 0.3 if fast else 2 if self.mode == "away" else 4)
+            sun_poll = self.mode == "away" and self.cfg["sunshine_wake"] and not self.virtual_mode()      # sem monitor virtual: olha o Sunshine a cada 1 s
+            r, _, _ = select.select([self.sock], [], [], 0.3 if fast else 1 if sun_poll else 2 if self.mode == "away" else 4)
             if r:
                 got = []
                 try:

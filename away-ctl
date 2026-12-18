@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""away: controle do Adaptive Away Mode. away status|enter|leave|emergency|reload|on|off|sunshine on|off|status"""
+"""away: controle do Adaptive Away Mode. away status|enter|leave|emergency|reload|on|off|doctor|sunshine on|off|status"""
 import json, os, subprocess, sys, time
 RT = os.environ.get("AWAY_RT") or os.environ.get("XDG_RUNTIME_DIR", "/tmp")
 cmd = sys.argv[1] if len(sys.argv) > 1 else "status"
@@ -17,6 +17,29 @@ elif cmd == "status":
     print(f"modo: {s['mode']}" + (f" ({s['entered_by']}, perfil {s['profile']})" if s["mode"] == "away" else ""))
     print(f"input fisico (helper): {'ativo' if s['helper'] else 'nao instalado'} | ajustes de root: {'sim' if s['have_root'] else 'nao'} | metodo: {s['method']}")
     print("sinais:", s["signals"] or "-"); print("jogo limitado:", s["throttled"] or "-")
+elif cmd == "doctor":
+    import shutil
+    ok_all = True
+    def chk(name, ok, hint=""):
+        global ok_all; ok_all &= bool(ok); print(("OK     " if ok else "FALTA  ") + name + ("" if ok else f"  -> {hint}"))
+    sh = lambda *a: subprocess.run(a, capture_output=True, text=True, timeout=10)
+    for b, pkg in (("kscreen-doctor", "kscreen"), ("powerprofilesctl", "power-profiles-daemon"), ("pgrep", "procps"), ("logger", "util-linux"), ("sudo", "sudo")):
+        chk(f"comando {b}", shutil.which(b), f"instale {pkg}")
+    chk("daemon rodando", sh("systemctl", "--user", "is-active", "away-daemon").stdout.strip() == "active", "./install-user.sh")
+    lib = "/usr/local/lib/adaptive-away"
+    chk("parte de root instalada", os.path.exists(f"{lib}/away-tune"), "sudo ./away-root install")
+    chk("regra sudo do away-tune", sh("sudo", "-n", "-l", f"{lib}/away-tune", "apply").returncode == 0, "sudo ./away-root install")
+    try: age = time.time() - os.stat("/run/adaptive-away/helper").st_mtime
+    except OSError: age = None
+    chk("detector de input fisico vivo", age is not None and age < 20, "sudo ./away-root install (servico adaptive-away-input)")
+    drm = [d for d in os.listdir("/sys/class/drm") if "-" in d and "Writeback" not in d] if os.path.isdir("/sys/class/drm") else []
+    chk("conectores DRM visiveis", drm, "sem /sys/class/drm?")
+    print("--- opcional")
+    sc = os.path.expanduser("~/.config/sunshine/sunshine.conf")
+    print("Sunshine:", "integrado" if os.path.exists(sc) and "away-stream" in open(sc).read() else ("configurado, nao integrado (away sunshine on)" if os.path.exists(sc) else "nao encontrado"))
+    cmdline = open("/proc/cmdline").read(); print("monitor virtual no kernel:", "sim" if "video=" in cmdline and ":" in cmdline.split("video=")[-1].split()[0] else "nao (stage-virtual on)")
+    print("suspensao:", "Away (suspend real desativado)" if os.path.exists("/etc/systemd/sleep.conf.d/10-adaptive-away.conf") else "original")
+    sys.exit(0 if ok_all else 1)
 elif cmd == "sunshine":
     sub = sys.argv[2] if len(sys.argv) > 2 else "status"
     if sub not in ("on", "off", "status"): print("uso: away sunshine on|off|status"); sys.exit(2)

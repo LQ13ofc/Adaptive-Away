@@ -38,6 +38,7 @@ away sunshine on                                      # integra o Sunshine; rein
 | `away status` | modo, perfil, sinais, jogo limitado |
 | `away leave` / `away emergency` | sai e restaura tudo |
 | `away off` / `away on` | para / liga o daemon (parar desfaz tudo) |
+| `away doctor` | verifica requisitos e o que falta instalar |
 | `away sunshine on\|off\|status` | integração com o Sunshine (faz backup do `sunshine.conf`) |
 
 Configuração em `~/.config/adaptive-away/config.json` (recarrega sozinha). Campo inválido volta ao padrão; JSON quebrado é guardado em `config.json.bad`.

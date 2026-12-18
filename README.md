@@ -20,12 +20,9 @@ git clone https://github.com/LQ13ofc/Adaptive-Away.git ~/adaptive-away
 cd ~/adaptive-away
 ```
 
-1. **Parte de usuário** (sem root): crie o serviço e o comando `away`.
+1. **Parte de usuário** (sem root): serviço e comando `away`. Desfaz com `./install-user.sh remove`.
 ```bash
-mkdir -p ~/.config/systemd/user ~/.local/bin
-sed "s|%h/adaptive-away|$HOME/adaptive-away|" away-daemon.service > ~/.config/systemd/user/away-daemon.service
-ln -sf ~/adaptive-away/away-ctl ~/.local/bin/away
-systemctl --user daemon-reload && systemctl --user enable --now away-daemon
+./install-user.sh
 away status
 ```
 2. **Parte de root** (detector de input físico, ajustes de SATA/PCI/turbo/GPU, regra sudo restrita):
@@ -41,7 +38,7 @@ away sunshine on                                       # integra o Sunshine; rei
 
 Uso diário: `away enter` apaga o monitor e economiza; teclado, mouse ou controle físico desfazem. `away status` mostra o perfil atual. `away emergency` restaura tudo.
 
-Testes (monitor e input falsos): `python3 tests/fault.py`, `bash tests/itest-basico.sh`, `bash tests/itest-virtual.sh`.
+Testes (monitor, input e sysfs falsos, com falhas injetadas): `python3 tests/fault.py`, `bash tests/tune.sh`, `bash tests/itest-basico.sh`, `bash tests/itest-virtual.sh`.
 
 ## Desfazer
 - `away off` para o daemon, que desfaz tudo ao sair. `away emergency` restaura na hora.

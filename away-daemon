@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Adaptive Away Mode: daemon de usuario. Entra em Away (monitor apagado + economia adaptativa), escolhe o perfil
 pela situacao e desfaz tudo ao voltar (input fisico, monitor aceso ou comando)."""
-import json, os, select, signal, socket, subprocess, sys, time
+import json, os, re, select, signal, socket, subprocess, sys, time
 sys.path.insert(0, os.path.dirname(os.path.realpath(__file__)))
 from aaway import config as C
 from aaway.actions import Actions
@@ -42,6 +42,7 @@ class Daemon:
         self.mode, self.profile, self.enter_ts, self.entered_by = "normal", None, 0.0, None
         self.low_since, self.off_since, self.last_reoff = 0.0, 0.0, 0.0
         self.sig, self.pending, self._vv, self._vt, self._gpu_seen = {}, "", False, 0.0, False
+        self._it, self._inh = 0.0, False
         for f in (F_SOCK, F_CMD):        # comando velho gravado com o daemon parado nao pode disparar ao subir
             try: os.remove(f)
             except OSError: pass
@@ -58,6 +59,20 @@ class Daemon:
             except OSError: pass
             log("marca de stream velha removida (sunshine parado)"); return False
         return True
+    def inhibited(self):
+        """Algum app (video, apresentacao...) pede que o PC nao fique ocioso? Como o suspender original, a auto-entrada respeita isso.
+        Consulta o PowerDevil; cache de 15 s. Inibicoes de apps em `inhibit_ignore` nao contam."""
+        if not self.cfg["respect_inhibitions"]: return False
+        if time.time() - self._it > 15:
+            self._it = time.time(); self._inh = False
+            try:
+                r = subprocess.run(["busctl", "--user", "--json=short", "call", "org.kde.Solid.PowerManagement", "/org/kde/Solid/PowerManagement/PolicyAgent",
+                                    "org.kde.Solid.PowerManagement.PolicyAgent", "ListInhibitions"], capture_output=True, text=True, timeout=5)
+                items = json.loads(r.stdout)["data"][0] if r.returncode == 0 else []
+                ign = re.compile("|".join(self.cfg["inhibit_ignore"]) or "(?!)", re.I)
+                self._inh = any(not ign.search(" ".join(i)) for i in items)
+            except (OSError, ValueError, KeyError, IndexError, subprocess.TimeoutExpired): pass
+        return self._inh
     def helper_ok(self):
         """Helper vivo = arquivo existe E foi tocado nos ultimos 20 s (batimento). Arquivo velho de helper morto nao conta:
         senao o PC ficaria apagado sem ninguem para detectar o teclado."""
@@ -127,7 +142,7 @@ class Daemon:
         if self.mode == "normal":
             if cmd == "enter": self.enter("command"); return
             am = self.cfg["auto_enter_minutes"]
-            if am > 0 and self.helper_ok() and last_input and time.time() - last_input > am * 60 and not streaming: self.enter("auto"); return
+            if am > 0 and self.helper_ok() and last_input and time.time() - last_input > am * 60 and not streaming and not self.inhibited(): self.enter("auto"); return
             if self.screen.all_off() and not streaming:
                 self.off_since = self.off_since or time.time()
                 if time.time() - self.off_since >= self.cfg["enter_delay"]: self.enter("external")
@@ -137,7 +152,7 @@ class Daemon:
         # ---- em Away ----
         phys_wake = self.cfg["wake_only_physical"] and self.helper_ok() and self.entered_by != "external"
         if phys_wake:
-            if last_input > self.enter_ts + self.cfg["wake_grace"]: self.leave("input fisico"); return
+            if last_input > self.enter_ts + self.cfg["wake_grace"]: self.leave(f"input fisico, resposta em {time.time() - last_input:.1f} s"); return
             # KDE acende a tela com input virtual (Sunshine): mantem apagada ate haver input fisico
             if self.screen.any_on(ignore=self.cfg["virtual_monitor"]["connector"]) and not streaming and time.time() - self.last_reoff > 5:
                 self.last_reoff = time.time(); v = self.cfg["virtual_monitor"]; self.screen.off(self.cfg["screen_off_method"], v["connector"], v["mode"])

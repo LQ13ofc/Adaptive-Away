@@ -38,6 +38,8 @@ DEFAULTS = {
     "screen_off_method": "dpms",     # "dpms" | "disable-output" (precisa do monitor virtual)
     "wake_only_physical": True,      # sai do Away so por teclado/mouse/controle fisico (precisa do helper)
     "wake_grace": 1.5,               # s ignorados logo apos entrar (evita acordar pelo proprio clique)
+    "respect_inhibitions": True,     # auto-entrada espera apps que inibem a ociosidade (video tocando, etc.)
+    "inhibit_ignore": ["claude"],    # apps (regex no caminho/motivo) cuja inibicao e ignorada
     "root_tweaks": True,             # SATA ALPM + runtime PM do PCI ao entrar (precisa da regra sudo)
     "virtual_monitor": {"connector": "HDMI-A-2", "mode": "1920x1080@60"},
     "thresholds": {
@@ -88,7 +90,7 @@ def sanitize(cfg):
     for a, b in (("heavy", "moderate"), ("moderate", "light")):       # ordem coerente: pesado > moderado > leve
         for m in ("core", "avg"):
             if th[f"{a}_{m}"] <= th[f"{b}_{m}"]: th[f"{a}_{m}"] = D["thresholds"][f"{a}_{m}"]; th[f"{b}_{m}"] = D["thresholds"][f"{b}_{m}"]
-    for k in ("enabled", "wake_only_physical", "root_tweaks"):
+    for k in ("enabled", "wake_only_physical", "root_tweaks", "respect_inhibitions"):
         if not isinstance(cfg.get(k), bool): cfg[k] = D[k]
     if cfg.get("screen_off_method") not in ("dpms", "disable-output"): cfg["screen_off_method"] = "dpms"
     vm = cfg["virtual_monitor"]
@@ -102,6 +104,14 @@ def sanitize(cfg):
         except re.error: x = re.escape(x)       # regex invalida vira texto literal
         if x: ok.append(x)
     cfg["game_deny"] = ok
+    if not isinstance(cfg.get("inhibit_ignore"), list): cfg["inhibit_ignore"] = list(D["inhibit_ignore"])
+    ig = []
+    for x in cfg["inhibit_ignore"]:
+        x = str(x).strip()
+        try: re.compile(x)
+        except re.error: x = re.escape(x)
+        if x: ig.append(x)
+    cfg["inhibit_ignore"] = ig
     return cfg
 
 def load(path=CFG_PATH, log=None):

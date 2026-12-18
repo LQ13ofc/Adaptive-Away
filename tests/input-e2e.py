@@ -8,7 +8,14 @@ def mkdev(n, name, ev="120013", virtual=False):
     os.makedirs(f"{base}/capabilities"); open(f"{base}/name", "w").write(name); open(f"{base}/capabilities/ev", "w").write(ev); open(f"{base}/properties", "w").write("0")
     os.makedirs(f"{SYS}/{n}"); os.symlink(base, f"{SYS}/{n}/device"); os.mkfifo(f"{DEV}/{n}")
 mkdev("event0", "Teclado fisico"); mkdev("event1", "libvirtualhid keyboard", virtual=True); mkdev("event2", "Mouse fisico", ev="17")
-env = dict(os.environ, AWAY_RUNDIR=RUN, AWAY_SYSINPUT=SYS, AWAY_DEVINPUT=DEV)
+import socket, json as _j
+URT = f"{T}/urt/1000"; os.makedirs(URT); SOCK = f"{URT}/away.sock"
+rx = socket.socket(socket.AF_UNIX, socket.SOCK_DGRAM); rx.bind(SOCK); rx.setblocking(False)
+def status(mode): open(f"{URT}/away.status", "w").write(_j.dumps({"mode": mode}))
+env = dict(os.environ, AWAY_RUNDIR=RUN, AWAY_SYSINPUT=SYS, AWAY_DEVINPUT=DEV, AWAY_USERRT=f"{T}/urt")
+def got():
+    try: return rx.recv(16)
+    except BlockingIOError: return None
 fails = []
 def check(n, c):
     print(("ok    " if c else "FALHOU"), n)
@@ -30,7 +37,9 @@ check("helper sobe e cria o arquivo de batimento", wait(lambda: os.path.exists(f
 time.sleep(0.5)       # primeiro scan registra os dispositivos
 ev("event1", 1, 30, 1); time.sleep(0.6); check("tecla de dispositivo VIRTUAL ignorada", last() == 0.0)
 ev("event2", 2, 0, 1); time.sleep(0.6); check("ruido de mouse (1 contagem) ignorado", last() == 0.0)
-ev("event0", 1, 30, 1); check("tecla fisica atualiza last-input", wait(lambda: last() > 0))
+status("normal"); ev("event0", 1, 30, 1); check("tecla fisica atualiza last-input", wait(lambda: last() > 0))
+time.sleep(0.3); check("modo normal: daemon NAO e acordado (sem custo ao digitar)", got() is None)
+status("away"); time.sleep(0.4); ev("event0", 1, 31, 1); time.sleep(0.6); check("em Away: daemon recebe 'wake' na hora", got() == b"wake")
 t1 = last(); time.sleep(0.4); ev("event2", 2, 0, 5); check("movimento real do mouse atualiza", wait(lambda: last() > t1))
 h0 = os.stat(f"{RUN}/helper").st_mtime; check("batimento: helper e tocado periodicamente", wait(lambda: os.stat(f"{RUN}/helper").st_mtime > h0, 8))
 os.close(w["event0"]); os.kill(p.pid, 0)

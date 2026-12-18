@@ -2,11 +2,12 @@
 """away-input (root): marca quando um periferico FISICO (teclado, mouse, controle) envia sinal.
 Ignora dispositivos virtuais (uinput, ex.: o libvirtualhid do Sunshine), sensores de movimento e deriva de analogico.
 Escreve o instante do ultimo input em /run/adaptive-away/last-input (legivel por todos); nao expoe teclas nem posicao."""
-import errno, fcntl, glob, os, re, select, signal, struct, sys, time
+import errno, fcntl, glob, json, os, re, select, signal, socket, struct, sys, time
 
 RUNDIR = os.environ.get("AWAY_RUNDIR", "/run/adaptive-away")
 SYS = os.environ.get("AWAY_SYSINPUT", "/sys/class/input")
 DEVDIR = os.environ.get("AWAY_DEVINPUT", "/dev/input")      # sobrescritos so nos testes
+USERRT = os.environ.get("AWAY_USERRT", "/run/user")
 EVSZ = struct.calcsize("llHHi")
 EV_KEY, EV_REL, EV_ABS = 1, 2, 3
 DENY_NAME = re.compile(r"HDA |PC Speaker|WMI|Video Bus|Lid Switch|Motion Sensors|IMU|Accelerometer|Gyro", re.I)
@@ -82,6 +83,14 @@ class Watcher:
         if now - self.last_write < 0.25: return
         self.last_write = now
         tmp = f"{RUNDIR}/.li"; open(tmp, "w").write(f"{now:.3f}\n"); os.chmod(tmp, 0o644); os.replace(tmp, f"{RUNDIR}/last-input")
+        self.notify()
+    def notify(self):
+        """Acorda o daemon na hora (sem esperar o proximo tick de 2 s), mas so se ele estiver em Away: digitando em modo normal nao gera nada."""
+        for sock in glob.glob(f"{USERRT}/*/away.sock"):
+            try:
+                if json.load(open(os.path.join(os.path.dirname(sock), "away.status"))).get("mode") != "away": continue
+                s = socket.socket(socket.AF_UNIX, socket.SOCK_DGRAM); s.setblocking(False); s.sendto(b"wake", sock); s.close()
+            except (OSError, ValueError): pass
     def run(self):
         signal.signal(signal.SIGTERM, lambda *_: sys.exit(0))      # systemctl stop: o finally remove o arquivo helper
         open(f"{RUNDIR}/helper", "w").write(str(os.getpid()))

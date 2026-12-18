@@ -67,6 +67,21 @@ check("ppd: segunda chamada dentro de 30 s nao gasta subprocesso", len(cl) == n)
 cur["v"] = "performance"; a2._ppd_chk = 0; a2.ppd_set("power-saver")
 check("ppd: troca externa detectada e reaplicada", cur["v"] == "power-saver")
 
+# ---- inibicoes (como o suspender original, a auto-entrada respeita apps que pedem tela acordada)
+d = M.Daemon(); real_run = subprocess.run
+def busctl(items, rc=0):
+    return lambda *a, **k: subprocess.CompletedProcess(a, rc, json.dumps({"type": "aas", "data": [items]}), "")
+try:
+    M.subprocess.run = busctl([["/usr/bin/claude-desktop", "Electron"]]); d._it = 0
+    check("inibicao so do claude: ignorada (padrao)", d.inhibited() is False)
+    M.subprocess.run = busctl([["/usr/bin/vlc", "Playing video"]]); d._it = 0
+    check("video tocando: inibe a auto-entrada", d.inhibited() is True)
+    M.subprocess.run = busctl([["/usr/bin/vlc", "Playing video"]]); d.cfg["respect_inhibitions"] = False; d._it = 0
+    check("respect_inhibitions=false desliga a checagem", d.inhibited() is False)
+    d.cfg["respect_inhibitions"] = True; M.subprocess.run = busctl([], rc=1); d._it = 0
+    check("busctl falhando nao bloqueia", d.inhibited() is False)
+finally: M.subprocess.run = real_run
+
 # ---- Sampler com /proc estranho
 P = tempfile.mkdtemp(); os.makedirs(f"{P}/net")
 open(f"{P}/stat", "w").write("cpu  1 2 3 4 5 6 7 8\ncpu0 1 2\ncpu1 a b c d e f g h\ncpu2 10 0 10 100 0 0 0 0\n")

@@ -1,0 +1,65 @@
+"""Aplicacao de perfis: perfil de energia (usuario), quota de CPU de jogo (usuario) e ajustes de root via sudo (away-tune)."""
+import os, subprocess, time
+
+TUNE = "/usr/local/lib/adaptive-away/away-tune"
+
+def sh(*a, timeout=15):
+    try: return subprocess.run(a, capture_output=True, text=True, timeout=timeout)
+    except (OSError, subprocess.TimeoutExpired) as e: return subprocess.CompletedProcess(a, 1, "", str(e))
+
+class Actions:
+    def __init__(self, log=print, runner=sh, tune=TUNE):
+        self.log, self.run, self.tune = log, runner, tune
+        self._root_ok, self._root_t = False, 0.0
+        self.applied = {}        # ultimo valor aplicado por chave (evita repetir/spam)
+        self.throttled = set()
+
+    @property
+    def have_root(self):
+        """Regra sudo instalada? Reavalia a cada 60 s enquanto falsa: instalar o away-root nao exige reiniciar o daemon."""
+        if not self._root_ok and time.time() - self._root_t > 60:
+            self._root_t = time.time(); self._root_ok = self.run("sudo", "-n", "-l", self.tune, "apply").returncode == 0
+        return self._root_ok
+
+    def ppd_get(self): return self.run("powerprofilesctl", "get").stdout.strip()
+    def ppd_set(self, v):
+        if self.applied.get("ppd") == v: return True
+        ok = self.run("powerprofilesctl", "set", v).returncode == 0
+        if ok: self.applied["ppd"] = v
+        else: self.log(f"FALHOU powerprofilesctl set {v}")
+        return ok
+
+    def root(self, *args):
+        if not self.have_root: return True      # sem regra sudo: so a parte de usuario (normal)
+        r = self.run("sudo", "-n", self.tune, *args)
+        if r.returncode != 0: self.log(f"FALHOU away-tune {' '.join(args)} {r.stderr.strip()[:80]}")
+        return r.returncode == 0
+
+    def _root_once(self, key, *args):
+        if self.applied.get(key) == args: return
+        if self.root(*args): self.applied[key] = args
+
+    def apply_profile(self, pid, p, units=()):
+        """Aplica um perfil. units = unidades de jogo a limitar (so se o perfil tiver cpu_quota)."""
+        self.ppd_set(p["ppd"])
+        if p.get("turbo") is not None: self._root_once("turbo", "set-turbo", "1" if p["turbo"] else "0")
+        if p.get("max_perf") is not None: self._root_once("maxperf", "set-maxperf", str(int(p["max_perf"])))
+        if p.get("gpu") in ("low", "auto"): self._root_once("gpu", "gpu-low" if p["gpu"] == "low" else "gpu-auto")
+        if p.get("cpu_quota"):
+            for u in units: self.throttle(u, p["cpu_quota"])
+        else: self.unthrottle()
+
+    def throttle(self, unit, quota):
+        if unit in self.throttled: return
+        if self.run("systemctl", "--user", "set-property", "--runtime", unit, f"CPUQuota={quota}", "CPUWeight=20").returncode == 0:
+            self.throttled.add(unit); self.log(f"jogo ({unit}): CPU limitada a {quota} (100% = 1 nucleo)")
+    def unthrottle(self):
+        for u in list(self.throttled):
+            self.run("systemctl", "--user", "set-property", "--runtime", u, "CPUQuota=", "CPUWeight=")
+            self.throttled.discard(u)
+
+    def restore(self, ppd):
+        """Desfaz tudo: quota, ajustes de root e perfil de energia."""
+        self.unthrottle(); self.root("rollback")
+        for k in ("turbo", "maxperf", "gpu"): self.applied.pop(k, None)
+        self.applied.pop("ppd", None); self.ppd_set(ppd)

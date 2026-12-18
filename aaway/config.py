@@ -1,0 +1,106 @@
+"""Configuracao e perfis do Adaptive Away Mode. Arquivo do usuario: ~/.config/adaptive-away/config.json"""
+import copy, json, os, re
+
+CFG_DIR = os.path.expanduser("~/.config/adaptive-away")
+CFG_PATH = os.environ.get("AWAY_CFG") or os.path.join(CFG_DIR, "config.json")
+
+# Cada perfil: ppd (power-profiles-daemon), turbo (None = nao mexe), max_perf (% intel_pstate, None = nao mexe),
+# gpu ("auto"|"low"|None), cpu_quota (so jogo: limite de CPU da unidade, ex "100%")
+PROFILES = {
+    "idle":        {"name": "Repouso",            "icon": "weather-clear-night-symbolic",   "ppd": "power-saver", "turbo": False, "max_perf": 50,  "gpu": "low",  "cpu_quota": None,
+                    "desc": "Nada relevante rodando. Consumo mínimo, rede sempre ativa."},
+    "transfer":    {"name": "Transferência",      "icon": "folder-download-symbolic", "ppd": "power-saver", "turbo": False, "max_perf": 60,  "gpu": "low",  "cpu_quota": None,
+                    "desc": "Downloads, sincronização ou backup: rede ocupada, CPU quase parada."},
+    "light":       {"name": "Tarefas leves",      "icon": "utilities-terminal-symbolic",            "ppd": "power-saver", "turbo": False, "max_perf": 70,  "gpu": "low",  "cpu_quota": None,
+                    "desc": "Scripts, serviços e agentes pequenos."},
+    "moderate":    {"name": "Trabalho moderado",  "icon": "applications-engineering-symbolic", "ppd": "balanced",    "turbo": True,  "max_perf": 100, "gpu": "auto", "cpu_quota": None,
+                    "desc": "Compilações e vários agentes ao mesmo tempo."},
+    "heavy":       {"name": "Computação pesada",  "icon": "speedometer-symbolic", "ppd": "performance", "turbo": True,  "max_perf": 100, "gpu": "auto", "cpu_quota": None,
+                    "desc": "Carga alta na CPU: libera toda a potência."},
+    "gpu_compute": {"name": "IA / GPU",           "icon": "applications-science-symbolic",  "ppd": "performance", "turbo": True,  "max_perf": 100, "gpu": "auto", "cpu_quota": None,
+                    "desc": "Inferência ou computação na GPU (não é jogo)."},
+    "game":        {"name": "Jogo limitado",      "icon": "applications-games-symbolic",          "ppd": "power-saver", "turbo": False, "max_perf": 100, "gpu": "low",  "cpu_quota": "100%",
+                    "desc": "Jogo aberto sem ninguém jogando: roda devagar (cerca de 15 a 30 fps)."},
+    "stream":      {"name": "Sunshine (stream)",  "icon": "computer-symbolic",         "ppd": "performance", "turbo": True,  "max_perf": 100, "gpu": "auto", "cpu_quota": None,
+                    "desc": "Alguém está transmitindo pelo Moonlight: desempenho total."},
+    "safe":        {"name": "Seguro",             "icon": "security-high-symbolic",         "ppd": "balanced",    "turbo": True,  "max_perf": 100, "gpu": "auto", "cpu_quota": None,
+                    "desc": "Perfil de emergência: tudo no padrão."},
+}
+# ordem de "potencia" dos perfis por carga (o daemon sobe rapido e desce com cooldown)
+LOAD_ORDER = ["idle", "transfer", "light", "moderate", "heavy"]
+
+DEFAULTS = {
+    "version": 1,
+    "enabled": True,
+    "auto_enter_minutes": 0,         # 0 = nunca entra sozinho por ociosidade (precisa do helper de input)
+    "enter_delay": 20,               # s com a tela apagada POR FORA antes de entrar em Away
+    "cooldown": 30,                  # s de carga menor antes de baixar de perfil
+    "screen_off_method": "dpms",     # "dpms" | "disable-output" (precisa do monitor virtual)
+    "wake_only_physical": True,      # sai do Away so por teclado/mouse/controle fisico (precisa do helper)
+    "wake_grace": 1.5,               # s ignorados logo apos entrar (evita acordar pelo proprio clique)
+    "root_tweaks": True,             # SATA ALPM + runtime PM do PCI ao entrar (precisa da regra sudo)
+    "virtual_monitor": {"connector": "HDMI-A-2", "mode": "1920x1080@60"},
+    "thresholds": {
+        "heavy_core": 80, "heavy_avg": 50, "moderate_core": 40, "moderate_avg": 15,
+        "light_core": 15, "light_avg": 3, "net_kib": 512, "disk_mib": 5,
+        "game_gpu": 5, "compute_gpu": 10,
+    },
+    "game_deny": ["plasma", "kwin", "sunshine", "anthropic", "konsole", "firefox", "chrom", "brave", "vivaldi", "mpv", "vlc"],
+    "profiles": PROFILES,
+}
+
+def _merge(base, over):
+    out = copy.deepcopy(base)
+    for k, v in (over or {}).items():
+        if isinstance(v, dict) and isinstance(out.get(k), dict) and k != "profiles":
+            out[k] = _merge(out[k], v)
+        elif k == "profiles" and isinstance(v, dict):
+            for pid, p in v.items():
+                out["profiles"][pid] = {**out["profiles"].get(pid, {}), **p}
+        else:
+            out[k] = v
+    return out
+
+def _num(v, default, lo=None, hi=None):
+    try: v = float(v)
+    except (TypeError, ValueError): return default
+    if lo is not None: v = max(lo, v)
+    if hi is not None: v = min(hi, v)
+    return v
+
+def sanitize(cfg):
+    """Valor invalido em config.json nunca derruba o daemon: volta ao padrao daquele campo."""
+    for pid, p in cfg["profiles"].items():
+        d = PROFILES.get(pid, {})
+        if p.get("ppd") not in ("power-saver", "balanced", "performance"): p["ppd"] = d.get("ppd", "balanced")
+        if p.get("max_perf") is not None: p["max_perf"] = int(_num(p["max_perf"], 100, 20, 100))
+        if p.get("gpu") not in (None, "low", "auto"): p["gpu"] = None
+        if p.get("turbo") not in (None, True, False): p["turbo"] = None
+        if p.get("cpu_quota") and not re.fullmatch(r"\d{1,4}%", str(p["cpu_quota"])): p["cpu_quota"] = "100%"
+    D = DEFAULTS
+    for k, lo, hi in (("auto_enter_minutes", 0, 1440), ("enter_delay", 1, 3600), ("cooldown", 1, 3600), ("wake_grace", 0, 30)):
+        cfg[k] = _num(cfg.get(k), D[k], lo, hi)
+    for k, dv in D["thresholds"].items(): cfg["thresholds"][k] = _num(cfg["thresholds"].get(k), dv, 0, 1e7)
+    if cfg.get("screen_off_method") not in ("dpms", "disable-output"): cfg["screen_off_method"] = "dpms"
+    vm = cfg["virtual_monitor"]
+    if not re.fullmatch(r"[A-Za-z0-9-]+", str(vm.get("connector", ""))): vm["connector"] = D["virtual_monitor"]["connector"]
+    if not re.fullmatch(r"\d+x\d+(@\d+)?", str(vm.get("mode", ""))): vm["mode"] = D["virtual_monitor"]["mode"]
+    if not isinstance(cfg.get("game_deny"), list): cfg["game_deny"] = list(D["game_deny"])
+    cfg["game_deny"] = [re.escape(x) if False else str(x) for x in cfg["game_deny"] if str(x).strip()]
+    return cfg
+
+def load(path=CFG_PATH):
+    try:
+        with open(path) as f: return sanitize(_merge(DEFAULTS, json.load(f)))
+    except (OSError, ValueError):
+        return copy.deepcopy(DEFAULTS)
+
+def save(cfg, path=CFG_PATH):
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    tmp = path + ".tmp"
+    with open(tmp, "w") as f: json.dump(cfg, f, indent=2, ensure_ascii=False)
+    os.replace(tmp, path)   # troca atomica: o daemon nunca le arquivo pela metade
+
+def mtime(path=CFG_PATH):
+    try: return os.stat(path).st_mtime
+    except OSError: return 0.0

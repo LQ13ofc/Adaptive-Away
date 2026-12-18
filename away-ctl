@@ -1,0 +1,34 @@
+#!/usr/bin/env python3
+"""away: controle do Adaptive Away Mode. away status|enter|leave|emergency|reload|on|off|sunshine on|off|status"""
+import json, os, subprocess, sys, time
+RT = os.environ.get("AWAY_RT") or os.environ.get("XDG_RUNTIME_DIR", "/tmp")
+cmd = sys.argv[1] if len(sys.argv) > 1 else "status"
+if cmd in ("enter", "leave", "emergency", "reload"):
+    import socket
+    try:
+        c = socket.socket(socket.AF_UNIX, socket.SOCK_DGRAM); c.sendto(cmd.encode(), f"{RT}/away.sock")   # entrega imediata
+    except OSError: open(f"{RT}/away.cmd", "w").write(cmd)       # daemon parado ou antigo: o arquivo e lido no proximo tick
+    print(f"comando enviado: {cmd}")
+elif cmd == "on": sys.exit(subprocess.call(["systemctl", "--user", "enable", "--now", "away-daemon"]))
+elif cmd == "off": sys.exit(subprocess.call(["systemctl", "--user", "disable", "--now", "away-daemon"]))   # o daemon desfaz tudo ao parar
+elif cmd == "status":
+    try: s = json.load(open(f"{RT}/away.status"))
+    except (OSError, ValueError): print("daemon parado"); sys.exit(1)
+    print(f"modo: {s['mode']}" + (f" ({s['entered_by']}, perfil {s['profile']})" if s["mode"] == "away" else ""))
+    print(f"input fisico (helper): {'ativo' if s['helper'] else 'nao instalado'} | ajustes de root: {'sim' if s['have_root'] else 'nao'} | metodo: {s['method']}")
+    print("sinais:", s["signals"] or "-"); print("jogo limitado:", s["throttled"] or "-")
+elif cmd == "sunshine":
+    import re, shutil
+    conf = os.path.expanduser("~/.config/sunshine/sunshine.conf"); here = os.path.dirname(os.path.realpath(__file__)); sub = sys.argv[2] if len(sys.argv) > 2 else "status"
+    txt = open(conf).read(); m = re.search(r"^global_prep_cmd\s*=\s*(\[.*\])\s*$", txt, re.M); arr = json.loads(m.group(1)) if m else []
+    on = any("away-stream" in e.get("do", "") for e in arr)
+    if sub == "status": print("integrado" if on else "nao integrado")
+    elif sub in ("on", "off"):
+        shutil.copy2(conf, conf + ".bak-" + time.strftime("%H%M%S"))
+        arr = [e for e in arr if "away-stream" not in e.get("do", "")]
+        if sub == "on": arr.append({"do": f"{here}/away-stream start", "undo": f"{here}/away-stream stop"})
+        line = "global_prep_cmd = " + json.dumps(arr, ensure_ascii=False, separators=(",", ":"))
+        txt = txt[:m.start()] + line + txt[m.end():] if m else txt.rstrip("\n") + "\n" + line + "\n"
+        open(conf, "w").write(txt); print(f"sunshine {sub}: reinicie o Sunshine para valer (systemctl --user restart app-dev.lizardbyte.app.Sunshine.service)")
+    else: print("uso: away sunshine on|off|status"); sys.exit(2)
+else: print(__doc__); sys.exit(2)

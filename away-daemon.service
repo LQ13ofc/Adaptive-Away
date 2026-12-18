@@ -1,0 +1,11 @@
+[Unit]
+Description=Adaptive Away: perfis de energia adaptativos e modo Away
+
+[Service]
+ExecStart=%h/adaptive-away/away-daemon
+Restart=on-failure
+KillSignal=SIGTERM
+TimeoutStopSec=20
+
+[Install]
+WantedBy=default.target

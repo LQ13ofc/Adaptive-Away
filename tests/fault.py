@@ -1,0 +1,114 @@
+#!/usr/bin/env python3
+"""Injecao de falhas: dirige Daemon.tick() com comandos externos falsos. Nada toca no sistema real."""
+import importlib.machinery, importlib.util, json, os, sys, tempfile, time, subprocess
+T = tempfile.mkdtemp(); os.makedirs(f"{T}/rt"); os.makedirs(f"{T}/run"); os.makedirs(f"{T}/drm")
+for c in ("DP-1", "HDMI-A-2"):
+    os.makedirs(f"{T}/drm/card1-{c}"); open(f"{T}/drm/card1-{c}/status", "w").write("connected")
+    open(f"{T}/drm/card1-{c}/dpms", "w").write("On"); open(f"{T}/drm/card1-{c}/enabled", "w").write("enabled" if c == "DP-1" else "disabled")
+os.environ.update(AWAY_RT=f"{T}/rt", AWAY_RUNDIR=f"{T}/run", AWAY_DRM=f"{T}/drm", AWAY_CFG=f"{T}/cfg.json")
+json.dump({"screen_off_method": "disable-output", "wake_grace": 1, "cooldown": 1}, open(f"{T}/cfg.json", "w"))
+here = os.path.dirname(os.path.dirname(os.path.realpath(__file__))); sys.path.insert(0, here)
+ld = importlib.machinery.SourceFileLoader("awaydaemon", f"{here}/away-daemon"); spec = importlib.util.spec_from_loader("awaydaemon", ld)
+M = importlib.util.module_from_spec(spec); ld.exec_module(M)
+M.log = lambda m: LOG.append(m)
+LOG = []
+fails = []
+def check(name, cond, extra=""):
+    print(("ok    " if cond else "FALHOU"), name, extra); 
+    if not cond: fails.append(name)
+
+STATE = {"fail_enable": False, "fail_all": False, "ppd": "performance", "ppd_broken": False}
+KS = {"outs": [{"name": "DP-1", "enabled": True, "currentModeId": "2", "pos": {"x": 0, "y": 0}, "size": {"width": 1920, "height": 1080}, "scale": 1, "priority": 1},
+               {"name": "HDMI-A-2", "enabled": False, "currentModeId": "1", "pos": {"x": 0, "y": 0}, "size": {"width": 1920, "height": 1080}, "scale": 1, "priority": 2}]}
+def fake(*a, timeout=15):
+    CP = subprocess.CompletedProcess
+    if STATE["fail_all"] and a[0] == "kscreen-doctor": return CP(a, 1, "", "boom")
+    if a[0] == "kscreen-doctor":
+        if a[1] == "-j": return CP(a, 0, json.dumps({"outputs": KS["outs"]}), "")
+        if a[1] == "--dpms":
+            for o in KS["outs"]: open(f"{T}/drm/card1-{o['name']}/dpms", "w").write("Off" if a[2] == "off" else "On")
+            return CP(a, 0, "", "")
+        if STATE["fail_enable"] and any(x.endswith(".enable") for x in a[1:]) and "DP-1" in " ".join(a): return CP(a, 1, "", "enable falhou")
+        for x in a[1:]:
+            p = x.split(".")
+            if p[-1] in ("enable", "disable"):
+                for o in KS["outs"]:
+                    if o["name"] == ".".join(p[1:-1]): o["enabled"] = p[-1] == "enable"; open(f"{T}/drm/card1-{o['name']}/enabled", "w").write("enabled" if o["enabled"] else "disabled")
+        return CP(a, 0, "", "")
+    if a[0] == "powerprofilesctl":
+        if STATE["ppd_broken"]: return CP(a, 127, "", "nao existe")
+        if a[1] == "get": return CP(a, 0, STATE["ppd"] + "\n", "")
+        STATE["ppd"] = a[2]; return CP(a, 0, "", "")
+    return CP(a, 1, "", "")
+def new():
+    d = M.Daemon(); d.act.run = fake; d.screen.run = fake; d.act._root_ok = True
+    d.act.root = lambda *a: True
+    return d
+def phys(): return open(f"{T}/drm/card1-DP-1/enabled").read()
+def heartbeat(): open(f"{T}/run/helper", "w").write("1")
+def cleanup():
+    for f in os.listdir(f"{T}/rt"):
+        try: os.remove(f"{T}/rt/{f}")
+        except OSError: pass
+    for o in KS["outs"]: o["enabled"] = o["name"] == "DP-1"
+    for c in ("DP-1", "HDMI-A-2"): open(f"{T}/drm/card1-{c}/enabled", "w").write("enabled" if c == "DP-1" else "disabled"); open(f"{T}/drm/card1-{c}/dpms", "w").write("On")
+
+# 1 powerprofilesctl quebrado: entrar/sair sem excecao e com valor seguro
+cleanup(); STATE["ppd_broken"] = True; d = new(); heartbeat(); d.pending = "enter"; d.tick()
+check("1a entra sem powerprofilesctl", d.mode == "away"); d.pending = "leave"; d.tick()
+check("1b sai sem powerprofilesctl", d.mode == "normal" and phys() == "enabled"); STATE["ppd_broken"] = False
+
+# 2 acender o monitor fisico falha: estado mantido e nova tentativa depois
+cleanup(); d = new(); heartbeat(); d.pending = "enter"; d.tick(); check("2a fisico desligado no away", phys() == "disabled")
+STATE["fail_enable"] = True; d.pending = "leave"; d.tick()
+check("2b leave falha: modo normal mas estado guardado", d.mode == "normal" and d.screen.saved is not None and os.path.exists(f"{T}/rt/away.screen"))
+STATE["fail_enable"] = False; d.last_reoff = 0; d.tick()
+check("2c nova tentativa acende o monitor", phys() == "enabled" and d.screen.saved is None)
+
+# 3 helper morto (arquivo velho): nao conta como helper
+heartbeat(); old = time.time() - 60; os.utime(f"{T}/run/helper", (old, old)); d = new()
+check("3 helper com arquivo velho = ausente", not d.helper_ok())
+
+# 4 helper some durante o Away: cai para 'monitor aceso' e deixa o usuario sair
+cleanup(); d = new(); heartbeat(); d.pending = "enter"; d.tick(); os.utime(f"{T}/run/helper", (old, old))
+for o in KS["outs"]: open(f"{T}/drm/card1-{o['name']}/dpms", "w").write("On")   # KDE acendeu por input
+open(f"{T}/drm/card1-DP-1/enabled", "w").write("enabled"); KS["outs"][0]["enabled"] = True
+d.enter_ts -= 10; d.tick(); check("4 helper morto + monitor aceso = sai do Away", d.mode == "normal")
+
+# 5 leave com excecao no meio nao prende em away
+cleanup(); d = new(); heartbeat(); d.pending = "enter"; d.tick()
+def boom(*a): raise RuntimeError("falha simulada")
+d.act.restore = boom; d.pending = "leave"; d.tick()
+check("5 restore explode e mesmo assim volta ao normal e acende tela", d.mode == "normal" and phys() == "enabled")
+
+# 6 arquivo de estado de tela corrompido (varios formatos)
+for bad in ("{", "[]", '{"a":1}', '[1,2]', '[{"name":"DP-1"}]'):
+    open(f"{T}/rt/away.screen", "w").write(bad)
+    try: d = new(); ok = d.screen.saved is None
+    except Exception as e: ok = False
+    check(f"6 estado corrompido {bad!r}", ok)
+os.remove(f"{T}/rt/away.screen")
+
+# 7 sem kscreen-doctor funcional (tudo falha): enter nao quebra, cai para dpms, sai limpo
+cleanup(); STATE["fail_all"] = True; d = new(); heartbeat(); d.pending = "enter"; d.tick()
+check("7a enter com kscreen falhando", d.mode == "away"); d.pending = "leave"; d.tick(); check("7b leave com kscreen falhando", d.mode == "normal"); STATE["fail_all"] = False
+
+# 8 config corrompida em runtime + comando lixo
+open(f"{T}/cfg.json", "w").write("{{{{"); d = new(); d.pending = "banana"; d.tick(); check("8 config e comando invalidos", d.mode == "normal")
+
+# 9 virtual some do KDE entre tick e enter (cache): cai para dpms sem perder tela
+cleanup(); json.dump({"screen_off_method": "disable-output"}, open(f"{T}/cfg.json", "w")); d = new(); heartbeat()
+KS["outs"].pop(); d.pending = "enter"; d.tick()
+check("9 virtual inexistente: usa dpms, fisico segue habilitado", phys() == "enabled" and d.mode == "away"); d.pending = "leave"; d.tick()
+
+# 10 sem sudo: have_root reavalia
+d = new(); d.act._root_ok = False; calls = []
+d.act.run = lambda *a, **k: (calls.append(a), subprocess.CompletedProcess(a, 0, "", ""))[1]; d.act._root_t = 0
+check("10 have_root reavaliado", d.act.have_root is True and len(calls) == 1)
+
+# 11 input fisico sai do Away (caminho feliz com helper)
+cleanup(); json.dump({"screen_off_method": "disable-output", "wake_grace": 1}, open(f"{T}/cfg.json", "w")); d = new(); heartbeat()
+d.pending = "enter"; d.tick(); d.enter_ts -= 5; open(f"{T}/run/last-input", "w").write(f"{time.time():.3f}"); d.tick()
+check("11 input fisico sai do Away", d.mode == "normal", f"mode={d.mode} helper={d.helper_ok()} virtual={d.virtual_mode()}")
+
+print("\nFALHAS:", fails if fails else "nenhuma"); sys.exit(1 if fails else 0)

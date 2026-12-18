@@ -1,0 +1,111 @@
+#!/usr/bin/env python3
+"""away-input (root): marca quando um periferico FISICO (teclado, mouse, controle) envia sinal.
+Ignora dispositivos virtuais (uinput, ex.: o libvirtualhid do Sunshine), sensores de movimento e deriva de analogico.
+Escreve o instante do ultimo input em /run/adaptive-away/last-input (legivel por todos); nao expoe teclas nem posicao."""
+import errno, fcntl, glob, os, re, select, signal, struct, sys, time
+
+RUNDIR = os.environ.get("AWAY_RUNDIR", "/run/adaptive-away")
+SYS = os.environ.get("AWAY_SYSINPUT", "/sys/class/input")
+EVSZ = struct.calcsize("llHHi")
+EV_KEY, EV_REL, EV_ABS = 1, 2, 3
+DENY_NAME = re.compile(r"HDA |PC Speaker|WMI|Video Bus|Lid Switch|Motion Sensors|IMU|Accelerometer|Gyro", re.I)
+CENTER_MIN = {2, 5, 9, 10}      # ABS_Z/RZ/GAS/BRAKE: gatilhos repousam no minimo
+
+def _r(p):
+    try: return open(p).read().strip()
+    except OSError: return ""
+
+def classify(ev):
+    """(fisico?, motivo) para /sys/class/input/eventN"""
+    d = f"{SYS}/{ev}/device"
+    if "/virtual/" in os.path.realpath(d): return False, "virtual"
+    name = _r(f"{d}/name")
+    if DENY_NAME.search(name): return False, "ignorado (" + name + ")"
+    caps = int(_r(f"{d}/capabilities/ev") or "0", 16)
+    if not caps & ((1 << EV_KEY) | (1 << EV_REL) | (1 << EV_ABS)): return False, "sem teclas/movimento"
+    if int(_r(f"{d}/properties") or "0", 16) & (1 << 6): return False, "acelerometro"
+    return True, name
+
+class Dev:
+    def __init__(self, fd, path, name):
+        self.fd, self.path, self.name = fd, path, name
+        self.rel_sum, self.rel_t, self.abs = 0, 0.0, {}
+    def absinfo(self, code):
+        if code not in self.abs:
+            try:
+                _v, mn, mx, *_ = struct.unpack("iiiiii", fcntl.ioctl(self.fd, 0x80184540 + code, b"\0" * 24))
+            except OSError: mn, mx = 0, 0
+            self.abs[code] = (mn, mx)
+        return self.abs[code]
+    def feed(self, t, code, value, now=None):
+        """True se este evento conta como atividade humana."""
+        now = time.monotonic() if now is None else now
+        if t == EV_KEY: return value == 1                       # so o aperto (nao repeticao nem soltar)
+        if t == EV_REL:
+            if now - self.rel_t > 0.5: self.rel_sum = 0
+            self.rel_t = now; self.rel_sum += abs(value)
+            return self.rel_sum >= 3                            # ruido de 1 a 2 contagens nao acorda
+        if t == EV_ABS:
+            mn, mx = self.absinfo(code)
+            if mx <= mn: return False
+            if mx - mn <= 2: return value != 0                  # direcional (hat)
+            center = mn if code in CENTER_MIN else (mn + mx) / 2
+            span = (mx - mn) if code in CENTER_MIN else (mx - mn) / 2
+            return abs(value - center) > 0.30 * span           # passa de 30% do curso: deriva nao conta
+        return False
+
+class Watcher:
+    def __init__(self):
+        os.makedirs(RUNDIR, mode=0o755, exist_ok=True)
+        self.ep, self.devs, self.last_write = select.epoll(), {}, 0.0
+    def scan(self):
+        seen = set()
+        for p in glob.glob("/dev/input/event*"):
+            ev = os.path.basename(p); seen.add(p)
+            if p in {d.path for d in self.devs.values()}: continue
+            ok, why = classify(ev)
+            if not ok: continue
+            try: fd = os.open(p, os.O_RDONLY | os.O_NONBLOCK)
+            except OSError: continue
+            self.devs[fd] = Dev(fd, p, why); self.ep.register(fd, select.EPOLLIN)
+        for fd, d in list(self.devs.items()):
+            if d.path not in seen: self.drop(fd)
+    def drop(self, fd):
+        try: self.ep.unregister(fd)
+        except OSError: pass
+        os.close(fd); self.devs.pop(fd, None)
+    def mark(self):
+        now = time.time()
+        if now - self.last_write < 0.25: return
+        self.last_write = now
+        tmp = f"{RUNDIR}/.li"; open(tmp, "w").write(f"{now:.3f}\n"); os.chmod(tmp, 0o644); os.replace(tmp, f"{RUNDIR}/last-input")
+    def run(self):
+        signal.signal(signal.SIGTERM, lambda *_: sys.exit(0))      # systemctl stop: o finally remove o arquivo helper
+        open(f"{RUNDIR}/helper", "w").write(str(os.getpid()))
+        nxt = 0.0
+        try:
+            while True:
+                if time.monotonic() > nxt:
+                    self.scan(); nxt = time.monotonic() + 5
+                    try: os.utime(f"{RUNDIR}/helper")        # batimento: o daemon so confia em helper tocado ha menos de 20 s
+                    except OSError: open(f"{RUNDIR}/helper", "w").write(str(os.getpid()))
+                for fd, _ in self.ep.poll(1.0):
+                    d = self.devs.get(fd)
+                    if not d: continue
+                    try: data = os.read(fd, EVSZ * 64)
+                    except OSError as e:
+                        if e.errno in (errno.ENODEV, errno.EIO): self.drop(fd)
+                        continue
+                    for i in range(0, len(data) - EVSZ + 1, EVSZ):
+                        _, _, t, c, v = struct.unpack("llHHi", data[i:i + EVSZ])
+                        if d.feed(t, c, v): self.mark(); break
+        finally:
+            try: os.remove(f"{RUNDIR}/helper")
+            except OSError: pass
+
+if __name__ == "__main__":
+    if "--list" in sys.argv:        # diagnostico sem root: quais dispositivos seriam vigiados
+        for ev in sorted(os.listdir(SYS), key=lambda x: (len(x), x)):
+            if ev.startswith("event"): ok, why = classify(ev); print(("VIGIA   " if ok else "ignora  ") + ev.ljust(8) + why)
+        sys.exit(0)
+    Watcher().run()

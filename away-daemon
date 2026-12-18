@@ -1,0 +1,181 @@
+#!/usr/bin/env python3
+"""Adaptive Away Mode: daemon de usuario. Entra em Away (monitor apagado + economia adaptativa), escolhe o perfil
+pela situacao e desfaz tudo ao voltar (input fisico, monitor aceso ou comando)."""
+import json, os, select, signal, socket, subprocess, sys, time
+sys.path.insert(0, os.path.dirname(os.path.realpath(__file__)))
+from aaway import config as C
+from aaway.actions import Actions
+from aaway.screen import Screen
+from aaway.signals import Sampler, GpuClients
+
+RT = os.environ.get("AWAY_RT") or os.environ.get("XDG_RUNTIME_DIR", "/tmp")
+F_CMD, F_STATUS, F_ORIG, F_STREAM, F_SCREEN, F_SOCK = (f"{RT}/away.{x}" for x in ("cmd", "status", "orig", "stream", "screen", "sock"))
+RUNDIR = os.environ.get("AWAY_RUNDIR", "/run/adaptive-away")        # escrito pelo helper de root
+F_INPUT, F_HELPER = f"{RUNDIR}/last-input", f"{RUNDIR}/helper"
+
+def log(msg):
+    print(time.strftime("%T"), msg, flush=True)
+    try: subprocess.run(["logger", "-t", "adaptive-away", msg], check=False, timeout=5)
+    except (OSError, subprocess.TimeoutExpired): pass      # sem logger o daemon continua
+
+def read_float(p):
+    try: return float(open(p).read().strip())
+    except (OSError, ValueError): return 0.0
+
+def choose(sig, cfg, games, compute, streaming):
+    """Situacao -> id de perfil. Especiais (stream, jogo, GPU) tem prioridade; o resto e por carga."""
+    t = cfg["thresholds"]
+    if streaming: return "stream"
+    if games: return "game"
+    if compute: return "gpu_compute"
+    if sig["cpu_max"] >= t["heavy_core"] or sig["cpu_avg"] >= t["heavy_avg"]: return "heavy"
+    if sig["cpu_max"] >= t["moderate_core"] or sig["cpu_avg"] >= t["moderate_avg"]: return "moderate"
+    if sig["net_kib"] >= t["net_kib"] or sig["disk_mib"] >= t["disk_mib"]: return "transfer"
+    if sig["cpu_max"] >= t["light_core"] or sig["cpu_avg"] >= t["light_avg"]: return "light"
+    return "idle"
+
+class Daemon:
+    def __init__(self):
+        self.cfg, self.cfg_t = C.load(), C.mtime()
+        self.act, self.screen = Actions(log), Screen(os.environ.get("AWAY_DRM", "/sys/class/drm"), log=log, state_file=F_SCREEN)
+        self.sampler, self.gpu = Sampler(), GpuClients(self.cfg["game_deny"])
+        self.mode, self.profile, self.enter_ts, self.entered_by = "normal", None, 0.0, None
+        self.low_since, self.off_since, self.last_reoff = 0.0, 0.0, 0.0
+        self.sig, self.pending, self._vv, self._vt = {}, "", False, 0.0
+        try: os.remove(F_SOCK)
+        except OSError: pass
+        self.sock = socket.socket(socket.AF_UNIX, socket.SOCK_DGRAM); self.sock.bind(F_SOCK)   # comandos do `away` chegam aqui, sem polling
+
+    # ---------- estado ----------
+    def streaming(self):
+        if not os.path.exists(F_STREAM): return False
+        if subprocess.run(["pgrep", "-x", "sunshine"], capture_output=True).returncode != 0:
+            try: os.remove(F_STREAM)
+            except OSError: pass
+            log("marca de stream velha removida (sunshine parado)"); return False
+        return True
+    def helper_ok(self):
+        """Helper vivo = arquivo existe E foi tocado nos ultimos 20 s (batimento). Arquivo velho de helper morto nao conta:
+        senao o PC ficaria apagado sem ninguem para detectar o teclado."""
+        try: return time.time() - os.stat(F_HELPER).st_mtime < 20
+        except OSError: return False
+    def virtual_mode(self):
+        v = self.cfg["virtual_monitor"]
+        if self.cfg["screen_off_method"] != "disable-output": return False
+        if time.time() - self._vt > 30: self._vv, self._vt = self.screen.virtual_ready(v["connector"]), time.time()   # kscreen-doctor e caro: cache 30 s
+        return self._vv
+    def write_status(self):
+        st = {"mode": self.mode, "profile": self.profile, "since": self.enter_ts, "entered_by": self.entered_by,
+              "signals": {k: round(v, 1) for k, v in self.sig.items()}, "helper": self.helper_ok(), "have_root": self.act.have_root,
+              "method": self.cfg["screen_off_method"], "throttled": sorted(self.act.throttled), "ts": time.time()}
+        tmp = F_STATUS + ".tmp"; open(tmp, "w").write(json.dumps(st)); os.replace(tmp, F_STATUS)
+
+    # ---------- entrar / sair ----------
+    def enter(self, by):
+        if self.mode == "away": return
+        orig = self.act.ppd_get() or "performance"      # sem powerprofilesctl: valor seguro para a volta
+        open(F_ORIG, "w").write(orig)
+        self.mode, self.entered_by, self.enter_ts, self.profile, self.low_since = "away", by, time.time(), None, 0.0
+        log(f"Away ativo ({by}; perfil anterior {orig})")
+        if self.cfg["root_tweaks"]: self.act.root("apply")
+        if by != "external":
+            v = self.cfg["virtual_monitor"]; self.screen.off(self.cfg["screen_off_method"], v["connector"], v["mode"])
+    def leave(self, why):
+        if self.mode != "away" and not os.path.exists(F_ORIG): return
+        v = self.cfg["virtual_monitor"]; orig = "performance"
+        # cada passo e independente: uma falha nao pode impedir os outros nem deixar o modo preso em away
+        try:
+            if self.entered_by != "external" or self.screen.saved: self.screen.on(self.cfg["screen_off_method"], v["connector"])
+        except Exception as e: log(f"ERRO ao acender monitor: {e!r}")
+        try:
+            orig = open(F_ORIG).read().strip() or "performance"
+            # o economizador ocioso do usuario e dono do estado normal (performance): sem corrida com ele
+            if subprocess.run(["systemctl", "--user", "is-active", "--quiet", "perfil-energia-ocioso.service"]).returncode == 0: orig = "performance"
+        except OSError: pass
+        try: self.act.restore(orig)
+        except Exception as e: log(f"ERRO ao restaurar perfil: {e!r}")
+        try: os.remove(F_ORIG)
+        except OSError: pass
+        log(f"Away desfeito ({why}; perfil {orig})")
+        self.mode, self.profile, self.entered_by = "normal", None, None
+
+    # ---------- um tick ----------
+    def tick(self):
+        if C.mtime() != self.cfg_t: self.cfg, self.cfg_t = C.load(), C.mtime(); self.gpu = GpuClients(self.cfg["game_deny"]); log("configuracao recarregada")
+        cmd, self.pending = self.pending, ""
+        try: cmd = cmd or open(F_CMD).read().strip(); os.remove(F_CMD)   # arquivo = compatibilidade (testes, scripts)
+        except OSError: pass
+        if cmd == "reload": self.cfg, self.cfg_t = C.load(), C.mtime()
+        if self.mode == "normal" and self.screen.saved and time.time() - self.last_reoff > 5:     # acender falhou antes: tenta de novo
+            self.last_reoff = time.time(); v = self.cfg["virtual_monitor"]; self.screen.on(self.cfg["screen_off_method"], v["connector"])
+        if cmd in ("emergency", "leave"): self.leave(cmd); return
+        if not self.cfg["enabled"]: self.leave("desativado"); return
+        streaming = self.streaming(); virtual = self.virtual_mode()
+        last_input = read_float(F_INPUT)
+
+        if self.mode == "normal":
+            if cmd == "enter": self.enter("command"); return
+            am = self.cfg["auto_enter_minutes"]
+            if am > 0 and self.helper_ok() and last_input and time.time() - last_input > am * 60 and not streaming: self.enter("auto"); return
+            if self.screen.all_off() and not streaming:
+                self.off_since = self.off_since or time.time()
+                if time.time() - self.off_since >= self.cfg["enter_delay"]: self.enter("external")
+            else: self.off_since = 0.0
+            return
+
+        # ---- em Away ----
+        phys_wake = self.cfg["wake_only_physical"] and self.helper_ok() and self.entered_by != "external"
+        if phys_wake:
+            if last_input > self.enter_ts + self.cfg["wake_grace"]: self.leave("input fisico"); return
+            # KDE acende a tela com input virtual (Sunshine): mantem apagada ate haver input fisico
+            if self.screen.any_on() and not streaming and time.time() - self.last_reoff > 5:
+                self.last_reoff = time.time(); v = self.cfg["virtual_monitor"]; self.screen.off(self.cfg["screen_off_method"], v["connector"], v["mode"])
+        else:
+            if self.screen.any_on() and (self.entered_by == "external" or time.time() - self.enter_ts > self.cfg["wake_grace"]):
+                self.leave("monitor aceso"); return
+        if streaming and not virtual:       # sem monitor virtual o stream precisa do monitor fisico aceso
+            self.leave("stream"); return
+
+        self.sig = self.sampler.sample(); sig = self.sig
+        gfx, comp = self.gpu.scan(); t = self.cfg["thresholds"]
+        games = [u for u, b in gfx.items() if b >= t["game_gpu"]]
+        compute = [u for u, b in comp.items() if b >= t["compute_gpu"] and gfx.get(u, 0) < t["game_gpu"]]
+        want = choose(sig, self.cfg, games, compute, streaming)
+        cur = self.profile
+        order = C.LOAD_ORDER
+        # histerese: especiais e subidas sao imediatos; descer na escala de carga so apos cooldown
+        if cur in order and want in order and order.index(want) < order.index(cur):
+            self.low_since = self.low_since or time.time()
+            if time.time() - self.low_since < self.cfg["cooldown"]: want = cur
+        else: self.low_since = 0.0
+        if want != cur:
+            self.profile = want; self.low_since = 0.0
+            log(f"perfil: {self.cfg['profiles'][want]['name']} (cpu {sig['cpu_avg']}% max {sig['cpu_max']}% gpu {sig['gpu']}% rede {sig['net_kib']:.0f} KiB/s)")
+        self.act.apply_profile(want, self.cfg["profiles"][want], games)
+
+    def stop(self, *_):
+        try: self.leave("servico parou")
+        finally:
+            try: os.remove(F_SOCK)
+            except OSError: pass
+            sys.exit(0)
+
+    def run(self):
+        if self.screen.saved:        # o daemon caiu com o monitor fisico desativado: acende ANTES de qualquer outra coisa
+            log("monitor ficou desativado por uma queda; restaurando"); v = self.cfg["virtual_monitor"]; self.screen.on(self.cfg["screen_off_method"], v["connector"])
+        if os.path.exists(F_ORIG): log("sobra de execucao anterior: restaurando"); self.mode = "away"; self.leave("recuperacao")
+        for s in (signal.SIGTERM, signal.SIGINT): signal.signal(s, self.stop)
+        last_err, last_err_t = "", 0.0
+        while True:
+            try: self.tick(); self.write_status()
+            except Exception as e:
+                msg = repr(e)
+                if msg != last_err or time.time() - last_err_t > 60: log(f"ERRO no tick: {msg}"); last_err, last_err_t = msg, time.time()
+            # dorme ate o proximo tick OU ate chegar um comando no socket (zero acordadas enquanto nada acontece)
+            r, _, _ = select.select([self.sock], [], [], 2 if self.mode == "away" else 4)
+            if r:
+                try: self.pending = self.sock.recv(64).decode().strip()
+                except OSError: pass
+
+if __name__ == "__main__":
+    Daemon().run()

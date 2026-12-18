@@ -1,0 +1,88 @@
+#!/bin/bash
+# away-root install|uninstall|status|stage-suspend away|original|stage-virtual on|off   (root)
+#  install       : copia os helpers para /usr/local/lib (dono root), cria servicos, regra sudo
+#  stage-suspend : AGENDA a troca da suspensao; o servico de boot aplica no proximo reinicio
+#  stage-virtual : AGENDA o monitor virtual (conector forcado via parametro do kernel no Limine); vale apos reiniciar
+# Variavel AAROOT=/dir faz um ensaio (dry-run) sem tocar no sistema.
+R=${AAROOT:-}; LIB=$R/usr/local/lib/adaptive-away; ETC=$R/etc/adaptive-away; VAR=$R/var/lib/adaptive-away
+SRC=$(dirname "$(readlink -f "$0")")
+LIM=$R/etc/default/limine; BEG="# >>> adaptive-away (monitor virtual) >>>"; END="# <<< adaptive-away <<<"
+say() { echo "$*"; logger -t adaptive-away "away-root: $*" 2>/dev/null; }
+[ -n "$R" ] || [ "$(id -u)" = 0 ] || { echo "rode com sudo (ou pelo app, que pede a senha)"; exit 1; }
+sys() { [ -n "$R" ] && { echo "[dry-run] $*"; return 0; }; "$@"; }
+setdesired() {   # setdesired chave valor  (arquivo simples chave=valor, legivel por todos)
+  mkdir -p "$ETC"; touch "$ETC/desired"; grep -v "^$1=" "$ETC/desired" > "$ETC/desired.tmp"; echo "$1=$2" >> "$ETC/desired.tmp"
+  mv "$ETC/desired.tmp" "$ETC/desired"; chmod 644 "$ETC/desired"; }
+getdesired() { sed -n "s/^$1=//p" "$ETC/desired" 2>/dev/null | tail -1; }
+limine_clean() {   # remove o bloco entre os marcadores (awk com texto literal: os marcadores comecam com #)
+  [ -f "$LIM" ] || return 0
+  awk -v b="$BEG" -v e="$END" '$0==b{s=1;next} $0==e{s=0;next} !s' "$LIM" > "$LIM.tmp" && cat "$LIM.tmp" > "$LIM"; rm -f "$LIM.tmp"; }
+
+case "${1:-status}" in
+install)
+  U=${SUDO_USER:-${PKEXEC_UID:+$(id -nu "$PKEXEC_UID")}}; U=${U:-${AAUSER:-}}; [ -n "$U" ] || { echo "usuario nao identificado"; exit 1; }
+  for f in away-tune away-input away-boot away-root; do [ -f "$SRC/$f" ] || { echo "falta $SRC/$f"; exit 1; }; done
+  mkdir -p "$LIB" "$ETC" "$VAR" "$R/etc/systemd/system" "$R/etc/sudoers.d"
+  for f in away-tune away-input away-boot away-root; do install -o root -g root -m 755 "$SRC/$f" "$LIB/$f" 2>/dev/null || install -m 755 "$SRC/$f" "$LIB/$f" || { echo "falhou ao copiar $f"; exit 1; }; done
+  [ -f "$ETC/desired" ] || setdesired suspend original
+  cat > "$R/etc/systemd/system/adaptive-away-input.service" <<UNIT
+[Unit]
+Description=Adaptive Away: detecta input fisico (teclado, mouse, controle)
+[Service]
+ExecStart=/usr/local/lib/adaptive-away/away-input
+Restart=always
+RestartSec=2
+NoNewPrivileges=yes
+PrivateNetwork=yes
+ProtectHome=yes
+ProtectSystem=strict
+ReadWritePaths=/run
+MemoryMax=64M
+[Install]
+WantedBy=multi-user.target
+UNIT
+  cat > "$R/etc/systemd/system/adaptive-away-boot.service" <<UNIT
+[Unit]
+Description=Adaptive Away: aplica a troca de suspensao agendada
+After=local-fs.target
+Before=sleep.target
+[Service]
+Type=oneshot
+ExecStart=/usr/local/lib/adaptive-away/away-boot
+[Install]
+WantedBy=multi-user.target
+UNIT
+  T=/usr/local/lib/adaptive-away/away-tune
+  printf '%s ALL=(root) NOPASSWD: %s apply, %s rollback, %s status, %s gpu-low, %s gpu-auto, %s set-turbo *, %s set-maxperf *\n' "$U" $T $T $T $T $T $T $T > "$R/etc/sudoers.d/adaptive-away.tmp"
+  [ -n "$R" ] || visudo -cf "$R/etc/sudoers.d/adaptive-away.tmp" >/dev/null || { rm -f "$R/etc/sudoers.d/adaptive-away.tmp"; echo "sudoers invalido; abortado"; exit 1; }
+  mv "$R/etc/sudoers.d/adaptive-away.tmp" "$R/etc/sudoers.d/adaptive-away"; chmod 440 "$R/etc/sudoers.d/adaptive-away"
+  sys systemctl daemon-reload; sys systemctl enable --now adaptive-away-input.service; sys systemctl enable adaptive-away-boot.service
+  say "instalado para $U";;
+uninstall)
+  [ -x "$LIB/away-tune" ] && sys "$LIB/away-tune" rollback
+  if grep -qF -- "$BEG" "$LIM" 2>/dev/null; then limine_clean; sys limine-update; fi
+  sys systemctl disable --now adaptive-away-input.service; sys systemctl disable adaptive-away-boot.service
+  rm -f "$R/etc/systemd/sleep.conf.d/10-adaptive-away.conf" "$R/etc/sudoers.d/adaptive-away" "$R/usr/share/polkit-1/actions/org.adaptiveaway.policy" \
+        "$R/etc/systemd/system/adaptive-away-input.service" "$R/etc/systemd/system/adaptive-away-boot.service"
+  sys systemctl daemon-reload; rm -rf "$LIB" "$ETC"; say "removido; suspensao original restaurada";;
+stage-suspend)
+  case "${2:-}" in away|original) ;; *) echo "uso: stage-suspend away|original"; exit 1;; esac
+  [ -x "$LIB/away-boot" ] || { echo "instale primeiro"; exit 1; }
+  setdesired suspend "$2"; say "suspensao agendada: $2 (vale apos reiniciar)";;
+stage-virtual)
+  case "${2:-}" in on|off) ;; *) echo "uso: stage-virtual on|off [CONECTOR] [MODO]"; exit 1;; esac
+  [ -f "$LIM" ] || { echo "$LIM nao existe (bootloader nao e o Limine?)"; exit 1; }
+  CON=${3:-HDMI-A-2}; MODE=${4:-1920x1080@60}
+  [[ "$CON" =~ ^[A-Za-z0-9-]+$ && "$MODE" =~ ^[0-9]+x[0-9]+(@[0-9]+)?$ ]] || { echo "conector/modo invalido"; exit 1; }
+  mkdir -p "$VAR"; [ -f "$VAR/limine.default.bak" ] || cp -a "$LIM" "$VAR/limine.default.bak"
+  cp -a "$LIM" "$VAR/limine.default.prev"
+  limine_clean
+  [ "$2" = on ] && printf '%s\nKERNEL_CMDLINE[default]+=" video=%s:%se"\n%s\n' "$BEG" "$CON" "$MODE" "$END" >> "$LIM"
+  if sys limine-update; then setdesired virtual "$2"; say "monitor virtual agendado: $2 $CON $MODE (vale apos reiniciar)"
+  else cp -a "$VAR/limine.default.prev" "$LIM"; echo "limine-update falhou; configuracao anterior restaurada"; exit 1; fi;;
+status)
+  echo "instalado: $([ -x "$LIB/away-root" ] && echo sim || echo nao)"
+  echo "suspend desejado: $(getdesired suspend)  aplicado: $([ -f "$R/etc/systemd/sleep.conf.d/10-adaptive-away.conf" ] && echo away || echo original)"
+  echo "virtual desejado: $(getdesired virtual)";;
+*) echo "uso: $0 install|uninstall|status|stage-suspend away|original|stage-virtual on|off"; exit 1;;
+esac

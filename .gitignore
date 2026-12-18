@@ -1,0 +1,5 @@
+root-diag.*
+away-watch
+away-game
+__pycache__/
+*.pyc

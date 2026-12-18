@@ -1,0 +1,13 @@
+#!/bin/bash
+# Roda no boot (root, systemd oneshot): aplica o que foi "agendado" em /etc/adaptive-away/desired.
+# suspend=away     -> suspend real do sistema desativado (o Away fica no lugar)
+# suspend=original -> padrao do CachyOS (remove o drop-in)
+R=${AAROOT:-}; D=$R/etc/adaptive-away/desired; DROP=$R/etc/systemd/sleep.conf.d/10-adaptive-away.conf
+mkdir -p "$R/var/lib/adaptive-away" "$(dirname $DROP)"
+want=$(sed -n 's/^suspend=//p' "$D" 2>/dev/null | tail -1)
+case "$want" in
+  away) printf '[Sleep]\nAllowSuspend=no\nAllowHibernate=no\nAllowSuspendThenHibernate=no\nAllowHybridSleep=no\n' > "$DROP"; r="away aplicado";;
+  original) rm -f "$DROP"; r="original restaurado";;
+  *) r="sem pedido (suspend=${want:-vazio}); nada a fazer";;
+esac
+echo "$(date -Is) $r" >> "$R/var/lib/adaptive-away/boot.log"; logger -t adaptive-away "boot: $r"

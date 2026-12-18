@@ -64,4 +64,5 @@ python3 tests/unit.py && python3 tests/fault.py
 python3 tests/input-e2e.py && bash tests/tune.sh && bash tests/root-dry.sh && bash tests/sunshine.sh && bash tests/itest-virtual.sh
 ```
 Medido: o limite de CPU (`CPUQuota`) escala o fps de uma carga limitada por CPU de forma linear (glxgears sem vsync: 22 mil fps sem limite, 10 mil a 50%, 3,9 mil a 20%). O fps de um jogo real depende de quantas threads ele usa: ajuste `cpu_quota` do perfil `game`.
+Verificado no hardware real (CachyOS, KDE Wayland, RX 6600): ciclo `away enter` / `away leave` pelo método DPMS: monitor apaga, perfil vira Repouso, e tudo volta (monitor aceso, perfil de energia original).
 Não verificado em hardware real: monitor virtual com o Sunshine, `away-input` lendo `/dev/input` reais como root, consumo em watts.

@@ -14,7 +14,10 @@ mkdir -p $S/bus/pci/devices/0000:00:0d $T/drv/r8169; mk $S/bus/pci/devices/0000:
 mk $S/bus/pci/devices/0000:00:0d/class 0x020000; mk $S/bus/pci/devices/0000:00:0a/class 0x010601
 # duas placas AMD (APU + dGPU) com niveis diferentes
 for c in card0:auto card1:high; do n=${c%%:*}; mk $S/class/drm/$n/device/vendor 0x1002; mk $S/class/drm/$n/device/power_dpm_force_performance_level ${c##*:}; done
+mk $S/class/powercap/intel-rapl:0/name package-0; mk $S/class/powercap/intel-rapl:0/energy_uj 1000000; mk $S/class/powercap/intel-rapl:0/max_energy_range_uj 262143328850
+mk $S/class/powercap/intel-rapl:0:1/name dram; mk $S/class/powercap/intel-rapl:0:1/energy_uj 500; mk $S/class/powercap/intel-rapl:0:1/max_energy_range_uj 65532610987
 g() { cat "$1"; }
+ok "power: lista os dominios RAPL (somente leitura)" '[ "$(./away-tune power | wc -l)" = 2 ] && ./away-tune power | grep -q "^package-0 1000000 " && ./away-tune power | grep -q "^dram 500 "'
 ./away-tune apply >/dev/null
 ok "apply: SATA, PCI (ahci), nmi, dirty"  '[ "$(g $S/class/scsi_host/host0/link_power_management_policy)" = med_power_with_dipm ] && [ "$(g $S/bus/pci/devices/0000:00:0a/power/control)" = auto ] && [ "$(g $P/vm/dirty_writeback_centisecs)" = 1500 ]'
 ok "apply: xhci_hcd e sem driver intocados" '[ "$(g $S/bus/pci/devices/0000:00:0b/power/control)" = on ] && [ "$(g $S/bus/pci/devices/0000:00:0c/power/control)" = on ]'

@@ -78,9 +78,13 @@ rollback)
     [ $fail = 0 ] && rm -f "$ST"
   else [ $fail = 0 ] && { echo "nada a reverter"; exit 0; }; fi
   if [ $fail = 0 ]; then log "rollback ok"; else echo "rollback incompleto; estado mantido em $RUN"; exit 1; fi;;
+power)
+  # somente leitura: energia acumulada (RAPL) para o `away power` calcular watts. "dominio energia_uj faixa_max_uj"
+  for d in $SYS/class/powercap/intel-rapl:*; do [ -r $d/energy_uj ] || continue
+    echo "$(cat $d/name) $(cat $d/energy_uj) $(cat $d/max_energy_range_uj 2>/dev/null || echo 0)"; done;;
 status)
   cat $SYS/class/scsi_host/host*/link_power_management_policy | sort | uniq -c
   cat $SYS/module/pcie_aspm/parameters/policy
   [ -f $ST ] && echo "ativo: $(wc -l < $ST) itens" || echo inativo;;
-  *) echo "uso: $0 apply|aspm|rollback|gpu-low|gpu-auto|set-turbo 0|1|set-maxperf N|status" >&2; exit 1;;
+  *) echo "uso: $0 apply|aspm|rollback|gpu-low|gpu-auto|set-turbo 0|1|set-maxperf N|power|status" >&2; exit 1;;
 esac

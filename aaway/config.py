@@ -40,6 +40,7 @@ DEFAULTS = {
     "wake_grace": 1.0,               # s ignorados logo apos entrar (evita acordar pelo proprio clique)
     "respect_inhibitions": True,     # auto-entrada espera apps que inibem a ociosidade (video tocando, etc.)
     "inhibit_ignore": ["claude"],    # apps (regex no caminho/motivo) cuja inibicao e ignorada
+    "power_model": {"other_w": 26.0, "psu_efficiency": 0.85},   # estimativa de tomada: resto do PC (placa, SSDs, ventoinhas, USB) e eficiencia da fonte
     "root_tweaks": True,             # SATA ALPM + runtime PM do PCI ao entrar (precisa da regra sudo)
     "virtual_monitor": {"connector": "HDMI-A-2", "mode": "1920x1080@60"},
     "thresholds": {

@@ -1,0 +1,15 @@
+name: tests
+on: [push, pull_request]
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: sintaxe
+        run: |
+          for f in away-daemon away-ctl away-input aaway/*.py; do python3 -m py_compile "$f"; done
+          for f in away-tune away-root away-boot away-stream; do bash -n "$f"; done
+      - name: away-tune (sysfs falso, com falhas injetadas)
+        run: bash tests/tune.sh
+      - name: daemon (falhas injetadas)
+        run: python3 tests/fault.py

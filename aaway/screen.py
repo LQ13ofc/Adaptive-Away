@@ -41,6 +41,13 @@ class Screen:
         """True se o conector virtual existe (forcado no kernel) e o KDE o conhece."""
         return any(o.get("name") == name for o in self._kscreen())
 
+    def hide_virtual(self, name):
+        """Fora do Away o monitor virtual nao pode ficar ligado: o KDE o trata como segunda tela (janelas e mouse somem la) e o Sunshine
+        capturaria ele em vez da tela de verdade. So desabilita se ha um monitor fisico ligado (nunca fica sem saida)."""
+        outs = self._kscreen()
+        if any(o.get("name") == name and o.get("enabled") for o in outs) and any(o.get("enabled") and o.get("name") != name for o in outs):
+            self.log(f"monitor virtual {name} desligado fora do Away"); self.run("kscreen-doctor", f"output.{name}.disable")
+
     def off(self, method, virtual=None, mode="1920x1080@60"):
         if method == "disable-output" and virtual and self.virtual_ready(virtual):
             outs = self._kscreen()

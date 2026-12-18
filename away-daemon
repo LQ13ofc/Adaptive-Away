@@ -50,7 +50,7 @@ class Daemon:
         self.sampler, self.gpu = Sampler(), GpuClients(self.cfg["game_deny"])
         self.mode, self.profile, self.enter_ts, self.entered_by = "normal", None, 0.0, None
         self.low_since, self.off_since, self.last_reoff = 0.0, 0.0, 0.0
-        self.sun_seen, self.sun_wake, self.sun_last = set(), 0.0, 0.0
+        self.sun_seen, self.sun_wake, self.sun_last, self.last_hide = set(), 0.0, 0.0, 0.0
         self.resume, self.resume_until = set(), 0.0
         self.sig, self.pending, self._vv, self._vt, self._gpu_seen = {}, "", False, 0.0, False
         self._it, self._inh = 0.0, False
@@ -195,6 +195,9 @@ class Daemon:
 
         if self.mode == "normal":
             if cmd == "enter": self.enter("command"); return
+            if self.cfg["screen_off_method"] == "disable-output" and not self.screen.saved and time.time() - self.last_hide > 30:
+                self.last_hide = time.time()
+                if self.virtual_mode(): self.screen.hide_virtual(self.cfg["virtual_monitor"]["connector"])
             if self.sun_wake:       # acordamos por um cliente Moonlight: volta ao Away se ele nao chegou a transmitir e ninguem sentou
                 if streaming or self.sunshine_clients(): self.sun_last = time.time()      # cliente ainda conectado (app aberto): nao volta ao Away apagando a tela embaixo dele
                 if last_input > self.sun_wake: self.sun_wake = 0.0

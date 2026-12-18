@@ -9,11 +9,23 @@ for d in a b c; do mkdir -p $S/bus/pci/devices/0000:00:0$d; mk $S/bus/pci/device
 mkdir -p $T/drv/ahci $T/drv/xhci_hcd; ln -s $T/drv/ahci $S/bus/pci/devices/0000:00:0a/driver; ln -s $T/drv/xhci_hcd $S/bus/pci/devices/0000:00:0b/driver   # c: sem driver
 mk $S/devices/system/cpu/intel_pstate/no_turbo 0; mk $S/devices/system/cpu/intel_pstate/max_perf_pct 100
 mk $P/kernel/nmi_watchdog 1; mk $P/vm/dirty_writeback_centisecs 500
+# classe PCI: 'd' e uma placa de rede com driver autosuspendavel: nunca pode entrar em runtime PM
+mkdir -p $S/bus/pci/devices/0000:00:0d $T/drv/r8169; mk $S/bus/pci/devices/0000:00:0d/power/control on; ln -s $T/drv/r8169 $S/bus/pci/devices/0000:00:0d/driver
+mk $S/bus/pci/devices/0000:00:0d/class 0x020000; mk $S/bus/pci/devices/0000:00:0a/class 0x010601
+# duas placas AMD (APU + dGPU) com niveis diferentes
+for c in card0:auto card1:high; do n=${c%%:*}; mk $S/class/drm/$n/device/vendor 0x1002; mk $S/class/drm/$n/device/power_dpm_force_performance_level ${c##*:}; done
 g() { cat "$1"; }
 ./away-tune apply >/dev/null
-ok "apply: SATA, PCI (ahci), nmi, dirty"  '[ "$(g $S/class/scsi_host/host0/link_power_management_policy)" = med_power_with_dipm ] && [ "$(g $S/bus/pci/devices/0000:00:0a/power/control)" = auto ] && [ "$(g $P/kernel/nmi_watchdog)" = 0 ] && [ "$(g $P/vm/dirty_writeback_centisecs)" = 1500 ]'
+ok "apply: SATA, PCI (ahci), nmi, dirty"  '[ "$(g $S/class/scsi_host/host0/link_power_management_policy)" = med_power_with_dipm ] && [ "$(g $S/bus/pci/devices/0000:00:0a/power/control)" = auto ] && [ "$(g $P/vm/dirty_writeback_centisecs)" = 1500 ]'
 ok "apply: xhci_hcd e sem driver intocados" '[ "$(g $S/bus/pci/devices/0000:00:0b/power/control)" = on ] && [ "$(g $S/bus/pci/devices/0000:00:0c/power/control)" = on ]'
 n=$(wc -l < $R/adaptive-away.state); ./away-tune apply >/dev/null; ok "apply idempotente" '[ "$(wc -l < $R/adaptive-away.state)" = "$n" ]'
+ok "placa de rede (classe 0x02) intocada" '[ "$(g $S/bus/pci/devices/0000:00:0d/power/control)" = on ]'
+./away-tune gpu-low >/dev/null
+ok "gpu-low nas duas placas" '[ "$(g $S/class/drm/card0/device/power_dpm_force_performance_level)" = low ] && [ "$(g $S/class/drm/card1/device/power_dpm_force_performance_level)" = low ]'
+chmod 444 $S/class/drm/card1/device/power_dpm_force_performance_level; ./away-tune gpu-auto >/dev/null 2>&1; rc=$?
+ok "gpu-auto parcial: erro, card0 restaurada, estado do card1 mantido" '[ $rc = 1 ] && [ "$(g $S/class/drm/card0/device/power_dpm_force_performance_level)" = auto ] && [ -f $R/adaptive-away.gpu.card1 ] && [ ! -f $R/adaptive-away.gpu.card0 ]'
+chmod 644 $S/class/drm/card1/device/power_dpm_force_performance_level; ./away-tune gpu-auto >/dev/null 2>&1
+ok "gpu-auto de novo restaura cada placa ao proprio valor" '[ "$(g $S/class/drm/card1/device/power_dpm_force_performance_level)" = high ] && [ "$(g $S/class/drm/card0/device/power_dpm_force_performance_level)" = auto ]'
 ./away-tune set-turbo 0 >/dev/null; ./away-tune set-maxperf 50 >/dev/null
 ok "turbo off e maxperf 50" '[ "$(g $S/devices/system/cpu/intel_pstate/no_turbo)" = 1 ] && [ "$(g $S/devices/system/cpu/intel_pstate/max_perf_pct)" = 50 ]'
 for bad in "set-turbo 2" "set-turbo" "set-maxperf 10" "set-maxperf 101" "set-maxperf abc" "set-maxperf 50;x" "banana"; do ./away-tune $bad >/dev/null 2>&1; ok "rejeita: $bad" '[ $? = 1 ]'; done
@@ -21,7 +33,7 @@ for bad in "set-turbo 2" "set-turbo" "set-maxperf 10" "set-maxperf 101" "set-max
 chmod 444 $S/class/scsi_host/host1/link_power_management_policy
 ./away-tune rollback >/dev/null 2>&1; rc=$?
 ok "rollback parcial devolve erro e guarda estado" '[ $rc = 1 ] && [ -f $R/adaptive-away.state ]'
-ok "rollback parcial restaurou o restante" '[ "$(g $S/class/scsi_host/host0/link_power_management_policy)" = max_performance ] && [ "$(g $P/kernel/nmi_watchdog)" = 1 ] && [ "$(g $S/devices/system/cpu/intel_pstate/no_turbo)" = 0 ]'
+ok "rollback parcial restaurou o restante" '[ "$(g $S/class/scsi_host/host0/link_power_management_policy)" = max_performance ] && [ "$(g $S/devices/system/cpu/intel_pstate/no_turbo)" = 0 ]'
 chmod 644 $S/class/scsi_host/host1/link_power_management_policy; ./away-tune rollback >/dev/null 2>&1
 ok "segundo rollback conclui" '[ $? = 0 ] && [ ! -f $R/adaptive-away.state ] && [ "$(g $S/class/scsi_host/host1/link_power_management_policy)" = max_performance ]'
 # apply com arquivo ilegivel/ausente nao quebra

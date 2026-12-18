@@ -11,7 +11,10 @@ dpms_states() { for c in $DRM/card*-*; do [ "$(cat $c/status 2>/dev/null)" = con
   if [ "$(cat $c/enabled 2>/dev/null)" = disabled ]; then echo Off; else cat $c/dpms; fi; done; }
 # Com monitor virtual (screen_off_method=disable-output) o stream usa a saida virtual: nao acende o monitor fisico.
 CFG=${AWAY_CFG:-$HOME/.config/adaptive-away/config.json}
-virtual=$(python3 -c "import json,sys;print(json.load(open(sys.argv[1])).get('screen_off_method',''))" "$CFG" 2>/dev/null)
+virtual=$(python3 -c "import json,sys;c=json.load(open(sys.argv[1]));print(c.get('screen_off_method',''), c.get('virtual_monitor',{}).get('connector','HDMI-A-2'))" "$CFG" 2>/dev/null)
+vcon=${virtual#* }; virtual=${virtual%% *}
+# so conta como virtual se o conector forcado existe no kernel; senao o fisico precisa acender (captura preta e pior que luz)
+[ "$virtual" = disable-output ] && ! grep -qx connected $DRM/card*-"$vcon"/status 2>/dev/null && { log "monitor virtual $vcon ausente: usando o monitor fisico"; virtual=dpms; }
 case "$1" in
 start)
   if [ "$virtual" = disable-output ]; then echo virtual > "$FLAG"; log "stream iniciado (monitor virtual; fisico continua apagado)"; exit 0; fi

@@ -30,7 +30,7 @@ class Actions:
         return ok
 
     def root(self, *args):
-        if not self.have_root: return True      # sem regra sudo: so a parte de usuario (normal)
+        if not self.have_root: return False     # sem regra sudo: so a parte de usuario; nada e marcado como aplicado
         r = self.run("sudo", "-n", self.tune, *args)
         if r.returncode != 0: self.log(f"FALHOU away-tune {' '.join(args)} {r.stderr.strip()[:80]}")
         return r.returncode == 0
@@ -46,6 +46,7 @@ class Actions:
         if p.get("max_perf") is not None: self._root_once("maxperf", "set-maxperf", str(int(p["max_perf"])))
         if p.get("gpu") in ("low", "auto"): self._root_once("gpu", "gpu-low" if p["gpu"] == "low" else "gpu-auto")
         if p.get("cpu_quota"):
+            for u in list(self.throttled - set(units)): self.unthrottle(u)      # jogo que saiu deixa de ser limitado
             for u in units: self.throttle(u, p["cpu_quota"])
         else: self.unthrottle()
 
@@ -53,10 +54,10 @@ class Actions:
         if unit in self.throttled: return
         if self.run("systemctl", "--user", "set-property", "--runtime", unit, f"CPUQuota={quota}", "CPUWeight=20").returncode == 0:
             self.throttled.add(unit); self.log(f"jogo ({unit}): CPU limitada a {quota} (100% = 1 nucleo)")
-    def unthrottle(self):
-        for u in list(self.throttled):
-            self.run("systemctl", "--user", "set-property", "--runtime", u, "CPUQuota=", "CPUWeight=")
-            self.throttled.discard(u)
+    def unthrottle(self, only=None):
+        for u in ([only] if only else list(self.throttled)):
+            if self.run("systemctl", "--user", "set-property", "--runtime", u, "CPUQuota=", "CPUWeight=").returncode == 0:
+                self.throttled.discard(u)          # falhou: continua na lista para nova tentativa
 
     def restore(self, ppd):
         """Desfaz tudo: quota, ajustes de root e perfil de energia."""

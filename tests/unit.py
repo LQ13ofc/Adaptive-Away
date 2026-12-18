@@ -1,0 +1,67 @@
+#!/usr/bin/env python3
+"""Testes unitarios: config (tipos errados, limites), choose(), Actions (sem sudo, quota por unidade), Sampler (/proc estranho)."""
+import importlib.machinery, importlib.util, json, os, subprocess, sys, tempfile
+here = os.path.dirname(os.path.dirname(os.path.realpath(__file__))); sys.path.insert(0, here)
+T = tempfile.mkdtemp(); os.environ.update(AWAY_RT=T, AWAY_RUNDIR=T, AWAY_CFG=f"{T}/c.json")
+from aaway import config as C
+from aaway.actions import Actions
+from aaway.signals import Sampler, GpuClients
+ld = importlib.machinery.SourceFileLoader("awaydaemon", f"{here}/away-daemon"); M = importlib.util.module_from_spec(importlib.util.spec_from_loader("awaydaemon", ld)); ld.exec_module(M)
+fails = []
+def check(n, c):
+    print(("ok    " if c else "FALHOU"), n)
+    if not c: fails.append(n)
+
+# ---- config: JSON valido com tipos errados nunca levanta
+for raw in ('null', '[]', '5', '{"profiles":null}', '{"profiles":{"idle":5}}', '{"thresholds":5}', '{"virtual_monitor":null}', '{"virtual_monitor":"x"}',
+            '{"game_deny":"(["}', '{"game_deny":["(", "[", ""]}', '{"enabled":"false"}', '{"cooldown":null}', '{"thresholds":{"heavy_core":0,"light_avg":0}}'):
+    open(f"{T}/c.json", "w").write(raw)
+    try: cfg = C.load(f"{T}/c.json"); GpuClients(cfg["game_deny"]); ok = True
+    except Exception as e: ok = False; print("   ", raw, repr(e))
+    check(f"config tolerante: {raw}", ok)
+open(f"{T}/c.json", "w").write('{"enabled":"false","thresholds":{"heavy_core":0,"light_avg":0},"game_deny":["(","["]}')
+cfg = C.load(f"{T}/c.json")
+check("bool como string volta ao padrao", cfg["enabled"] is True)
+check("limites de CPU >= 1", cfg["thresholds"]["heavy_core"] >= 1 and cfg["thresholds"]["light_avg"] >= 1)
+check("deny invalido vira literal", all(__import__("re").compile(x) for x in cfg["game_deny"]) and len(cfg["game_deny"]) == 2)
+open(f"{T}/c.json", "w").write("{{{"); C.load(f"{T}/c.json", log=lambda m: None)
+check("JSON quebrado guardado em .bad", os.path.exists(f"{T}/c.json.bad") and not os.path.exists(f"{T}/c.json"))
+C.save(cfg, f"{T}/s.json"); check("save/load ida e volta", C.load(f"{T}/s.json") == cfg)
+
+# ---- choose()
+cfgd = C.load(f"{T}/none.json"); base = {"cpu_avg": 0, "cpu_max": 0, "net_kib": 0, "disk_mib": 0}
+ch = lambda **k: M.choose({**base, **k}, cfgd, k.pop("g", []) if False else [], [], False)
+check("choose: ocioso", ch() == "idle")
+check("choose: rede alta sem CPU = transfer", ch(net_kib=9999) == "transfer")
+check("choose: rede alta + CPU leve = light (nao fica preso em transfer)", ch(net_kib=9999, cpu_max=20) == "light")
+check("choose: CPU pesada", ch(cpu_max=95) == "heavy")
+check("choose: stream ganha de tudo", M.choose({**base, "cpu_max": 99}, cfgd, ["g"], ["c"], True) == "stream")
+check("choose: jogo ganha de carga", M.choose({**base, "cpu_max": 99}, cfgd, ["g"], [], False) == "game")
+
+# ---- Actions
+calls = []
+def fake(*a, timeout=15):
+    calls.append(a); return subprocess.CompletedProcess(a, 1 if (a[0] == "sudo" or FAIL.get("systemctl") and a[0] == "systemctl") else 0, "", "")
+FAIL = {}
+act = Actions(runner=fake); calls.clear()
+act._root_t = 1e18       # sem sudo: have_root falso
+act.apply_profile("idle", {"ppd": "power-saver", "turbo": False, "max_perf": 50, "gpu": "low"})
+check("sem regra sudo nada vira 'aplicado'", not any(k in act.applied for k in ("turbo", "maxperf", "gpu")))
+prof = {"ppd": "power-saver", "turbo": False, "max_perf": 100, "gpu": "low", "cpu_quota": "100%"}
+act.apply_profile("game", prof, ["app-a.scope"]); act.apply_profile("game", prof, ["app-b.scope"])
+check("jogo que saiu deixa de ser limitado", act.throttled == {"app-b.scope"})
+act.apply_profile("game", prof, [])
+check("quota sem jogos libera todos", act.throttled == set())
+act.apply_profile("game", prof, ["app-c.scope"]); FAIL["systemctl"] = True; act.unthrottle()
+check("falha ao liberar mantem a unidade na lista", act.throttled == {"app-c.scope"})
+
+# ---- Sampler com /proc estranho
+P = tempfile.mkdtemp(); os.makedirs(f"{P}/net")
+open(f"{P}/stat", "w").write("cpu  1 2 3 4 5 6 7 8\ncpu0 1 2\ncpu1 a b c d e f g h\ncpu2 10 0 10 100 0 0 0 0\n")
+open(f"{P}/net/dev", "w").write("h1\nh2\nlo: 5 0 0 0 0 0 0 0 5\nsemdoispontos 1 2 3\neth0: 1 2\nbr0: 100 0 0 0 0 0 0 0 100\nenp3s0: 10 0 0 0 0 0 0 0 20\n")
+open(f"{P}/diskstats", "w").write("8 0 sda 1 2 3\n")
+try: s = Sampler(proc=P, drm=f"{P}/nodrm"); s.sample(); ok = True
+except Exception as e: ok = False; print("   ", repr(e))
+check("Sampler tolera linhas malformadas", ok)
+check("rede ignora bridge/lo e conta so a NIC real", s._net() == 30)
+print("\nFALHAS:", fails or "nenhuma"); sys.exit(1 if fails else 0)

@@ -70,6 +70,7 @@ heartbeat(); old = time.time() - 60; os.utime(f"{T}/run/helper", (old, old)); d 
 check("3 helper com arquivo velho = ausente", not d.helper_ok())
 
 # 4 helper some durante o Away: cai para 'monitor aceso' e deixa o usuario sair
+old = time.time() - 60
 cleanup(); d = new(); heartbeat(); d.pending = "enter"; d.tick(); os.utime(f"{T}/run/helper", (old, old))
 for o in KS["outs"]: open(f"{T}/drm/card1-{o['name']}/dpms", "w").write("On")   # KDE acendeu por input
 open(f"{T}/drm/card1-DP-1/enabled", "w").write("enabled"); KS["outs"][0]["enabled"] = True
@@ -94,7 +95,8 @@ cleanup(); STATE["fail_all"] = True; d = new(); heartbeat(); d.pending = "enter"
 check("7a enter com kscreen falhando", d.mode == "away"); d.pending = "leave"; d.tick(); check("7b leave com kscreen falhando", d.mode == "normal"); STATE["fail_all"] = False
 
 # 8 config corrompida em runtime + comando lixo
-open(f"{T}/cfg.json", "w").write("{{{{"); d = new(); d.pending = "banana"; d.tick(); check("8 config e comando invalidos", d.mode == "normal")
+open(f"{T}/cfg.json", "w").write("{{{{"); n0 = len(LOG); d = new(); d.pending = "banana"; d.tick()
+check("8 config quebrada: padrao carregado, avisado no log, comando lixo ignorado", d.mode == "normal" and d.cfg["cooldown"] == 30 and any("invalido" in m for m in LOG[n0:]) and not any("ERRO" in m for m in LOG[n0:]))
 
 # 9 virtual some do KDE entre tick e enter (cache): cai para dpms sem perder tela
 cleanup(); json.dump({"screen_off_method": "disable-output"}, open(f"{T}/cfg.json", "w")); d = new(); heartbeat()

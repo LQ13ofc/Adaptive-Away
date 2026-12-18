@@ -21,9 +21,11 @@ def classify(ev):
     if "/virtual/" in os.path.realpath(d): return False, "virtual"
     name = _r(f"{d}/name")
     if DENY_NAME.search(name): return False, "ignorado (" + name + ")"
-    caps = int(_r(f"{d}/capabilities/ev") or "0", 16)
+    try:
+        caps = int(_r(f"{d}/capabilities/ev") or "0", 16); props = int(_r(f"{d}/properties") or "0", 16)
+    except ValueError: return False, "sysfs ilegivel"
     if not caps & ((1 << EV_KEY) | (1 << EV_REL) | (1 << EV_ABS)): return False, "sem teclas/movimento"
-    if int(_r(f"{d}/properties") or "0", 16) & (1 << 6): return False, "acelerometro"
+    if props & (1 << 6): return False, "acelerometro"
     return True, name
 
 class Dev:
@@ -34,7 +36,7 @@ class Dev:
         if code not in self.abs:
             try:
                 _v, mn, mx, *_ = struct.unpack("iiiiii", fcntl.ioctl(self.fd, 0x80184540 + code, b"\0" * 24))
-            except OSError: mn, mx = 0, 0
+            except OSError: return (0, 0)          # nao guarda: tenta de novo no proximo evento
             self.abs[code] = (mn, mx)
         return self.abs[code]
     def feed(self, t, code, value, now=None):
@@ -96,6 +98,7 @@ class Watcher:
                     except OSError as e:
                         if e.errno in (errno.ENODEV, errno.EIO): self.drop(fd)
                         continue
+                    if not data: self.drop(fd); continue          # HUP sem erro: sem isso o poll gira em 100% de CPU
                     for i in range(0, len(data) - EVSZ + 1, EVSZ):
                         _, _, t, c, v = struct.unpack("llHHi", data[i:i + EVSZ])
                         if d.feed(t, c, v): self.mark(); break

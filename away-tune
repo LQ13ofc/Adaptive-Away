@@ -5,6 +5,7 @@
 SYS=${AAT_SYS:-/sys}; PROC=${AAT_PROC:-/proc/sys}; RUN=${AAT_RUN:-/run}
 ST=$RUN/adaptive-away.state
 log() { logger -t adaptive-away "$*"; echo "$*"; }
+if [ "$(id -u)" = 0 ] && [ -n "${AAT_TEST}${AAT_SYS}${AAT_PROC}${AAT_RUN}" ]; then echo "AAT_* so em teste (sem root)"; exit 1; fi
 [ "$(id -u)" = 0 ] || [ -n "$AAT_TEST" ] || { echo "rode com sudo"; exit 1; }
 # set <arquivo> <valor>: grava o valor antigo no estado so se a escrita funcionar
 set_val() {
@@ -15,6 +16,12 @@ set_val() {
 }
 # nunca mexer em runtime PM destes drivers (teclado, rede, remoto)
 KEEP='xhci_hcd|xhci-pci-renesas|e1000e|iwlwifi|nvme|amdgpu|snd_hda_intel'
+gpu_auto() {   # restaura cada placa; so apaga o estado da que voltou. Retorna 1 se alguma falhar.
+  local rc=0 sf card
+  for sf in $RUN/adaptive-away.gpu.*; do [ -f "$sf" ] || continue; card=${sf##*.}
+    if echo "$(cat $sf)" > $SYS/class/drm/$card/device/power_dpm_force_performance_level 2>/dev/null; then rm -f "$sf"; log "gpu restaurada ($card)"
+    else log "FALHOU gpu restaurar $card"; rc=1; fi
+  done; return $rc; }
 case "${1:-status}" in
 apply)
   [ -f $ST ] && { echo "ja aplicado"; exit 0; }
@@ -23,11 +30,11 @@ apply)
   for d in $SYS/bus/pci/devices/*; do
     drv=$(basename "$(readlink $d/driver 2>/dev/null)" 2>/dev/null)
     [ -n "$drv" ] || continue          # sem driver: nao mexe
+    case "$(cat $d/class 2>/dev/null)" in 0x02*|0x09*|0x0c*|0x0d*) continue;; esac   # rede, entrada, USB/serial, wireless: nunca
     echo "$drv" | grep -qE "^($KEEP)$" && continue
     [ "$(cat $d/power/control 2>/dev/null)" = on ] && set_val $d/power/control auto
   done
-  # menos acordadas: watchdog NMI e escrita atrasada de cache (reversivel via estado)
-  set_val $PROC/kernel/nmi_watchdog 0
+  # menos acordadas de disco: escrita atrasada de cache (reversivel via estado)
   set_val $PROC/vm/dirty_writeback_centisecs 1500
   log "apply: $(wc -l < $ST) itens";;
 aspm)
@@ -35,17 +42,15 @@ aspm)
   P=$SYS/module/pcie_aspm/parameters/policy; SA=$RUN/adaptive-away.aspm
   [ -f "$SA" ] && { echo "aspm ja aplicado"; exit 0; }
   old=$(sed 's/.*\[\(.*\)\].*/\1/' "$P")   # o arquivo mostra "[atual] outras": extrai so o atual
+  [ -n "$old" ] || { log "FALHOU aspm: policy ilegivel"; exit 1; }
   echo powersave > "$P" 2>/dev/null && { echo "$old" > "$SA"; log "aspm powersave (era $old)"; } || log "FALHOU aspm";;
 gpu-low)
-  # limita clocks da RX 6600 (jogo com monitor apagado nao precisa de fps alto). Estado proprio: nao entra no rollback geral.
-  for d in $SYS/class/drm/card*/device; do [ "$(cat $d/vendor)" = 0x1002 ] || continue
-    f=$d/power_dpm_force_performance_level; [ -f $RUN/adaptive-away.gpu ] || cat $f > $RUN/adaptive-away.gpu
+  # limita clocks da RX 6600 (jogo com monitor apagado nao precisa de fps alto). Um estado por placa.
+  for d in $SYS/class/drm/card*/device; do [ "$(cat $d/vendor 2>/dev/null)" = 0x1002 ] || continue
+    f=$d/power_dpm_force_performance_level; [ -f $f ] || continue; sf=$RUN/adaptive-away.gpu.$(basename $(dirname $d))
+    [ -f $sf ] || cat $f > $sf
     echo low > $f 2>/dev/null && log "gpu low" || log "FALHOU gpu low"; done;;
-gpu-auto)
-  [ -f $RUN/adaptive-away.gpu ] || exit 0
-  for d in $SYS/class/drm/card*/device; do [ "$(cat $d/vendor)" = 0x1002 ] || continue
-    echo "$(cat $RUN/adaptive-away.gpu)" > $d/power_dpm_force_performance_level 2>/dev/null; done
-  rm -f $RUN/adaptive-away.gpu; log "gpu restaurada";;
+gpu-auto) gpu_auto || exit 1;;
 set-turbo|set-maxperf)
   # intel_pstate. Argumento validado estritamente: este script roda como root via sudo.
   PS=$RUN/adaptive-away.ps; IP=$SYS/devices/system/cpu/intel_pstate
@@ -58,16 +63,21 @@ set-turbo|set-maxperf)
   grep -q "^$F " $PS 2>/dev/null || echo "$F $(cat $F)" >> $PS
   [ "$(cat $F)" = "$V" ] || { echo "$V" > $F 2>/dev/null && log "$(basename $F)=$V" || log "FALHOU $F=$V"; };;
 rollback)
-  if [ -f $RUN/adaptive-away.ps ]; then while read -r f v; do echo "$v" > "$f" 2>/dev/null || log "FALHOU rollback $f"; done < $RUN/adaptive-away.ps; rm -f $RUN/adaptive-away.ps; fi
-  [ -f $RUN/adaptive-away.gpu ] && "$0" gpu-auto
-  if [ -f $RUN/adaptive-away.aspm ]; then
-    echo "$(cat $RUN/adaptive-away.aspm)" > $SYS/module/pcie_aspm/parameters/policy 2>/dev/null && rm -f $RUN/adaptive-away.aspm || log "FALHOU rollback aspm"
-  fi
-  [ -f "$ST" ] || { echo "nada a reverter"; exit 0; }
   fail=0
-  # desfaz na ordem inversa
-  while read -r f v; do echo "$v" > "$f" 2>/dev/null || { log "FALHOU rollback $f"; fail=1; }; done < <(tac "$ST")
-  if [ $fail = 0 ]; then rm -f "$ST"; log "rollback ok"; else echo "rollback incompleto; estado mantido em $ST"; exit 1; fi;;
+  if [ -f $RUN/adaptive-away.ps ]; then
+    f2=0; while read -r f v; do echo "$v" > "$f" 2>/dev/null || { log "FALHOU rollback $f"; f2=1; }; done < $RUN/adaptive-away.ps
+    [ $f2 = 0 ] && rm -f $RUN/adaptive-away.ps || fail=1
+  fi
+  gpu_auto || fail=1
+  if [ -f $RUN/adaptive-away.aspm ]; then
+    echo "$(cat $RUN/adaptive-away.aspm)" > $SYS/module/pcie_aspm/parameters/policy 2>/dev/null && rm -f $RUN/adaptive-away.aspm || { log "FALHOU rollback aspm"; fail=1; }
+  fi
+  if [ -f "$ST" ]; then
+    # desfaz na ordem inversa
+    while read -r f v; do echo "$v" > "$f" 2>/dev/null || { log "FALHOU rollback $f"; fail=1; }; done < <(tac "$ST")
+    [ $fail = 0 ] && rm -f "$ST"
+  else [ $fail = 0 ] && { echo "nada a reverter"; exit 0; }; fi
+  if [ $fail = 0 ]; then log "rollback ok"; else echo "rollback incompleto; estado mantido em $RUN"; exit 1; fi;;
 status)
   cat $SYS/class/scsi_host/host*/link_power_management_policy | sort | uniq -c
   cat $SYS/module/pcie_aspm/parameters/policy

@@ -16,11 +16,14 @@ setdesired() {   # setdesired chave valor  (arquivo simples chave=valor, legivel
 getdesired() { sed -n "s/^$1=//p" "$ETC/desired" 2>/dev/null | tail -1; }
 limine_clean() {   # remove o bloco entre os marcadores (awk com texto literal: os marcadores comecam com #)
   [ -f "$LIM" ] || return 0
-  awk -v b="$BEG" -v e="$END" '$0==b{s=1;next} $0==e{s=0;next} !s' "$LIM" > "$LIM.tmp" && cat "$LIM.tmp" > "$LIM"; rm -f "$LIM.tmp"; }
+  if grep -qxF -- "$BEG" "$LIM" && ! grep -qxF -- "$END" "$LIM"; then echo "marcador final ausente em $LIM; nao vou mexer"; return 1; fi   # awk apagaria ate o fim do arquivo
+  awk -v b="$BEG" -v e="$END" '$0==b{s=1;next} $0==e{s=0;next} !s' "$LIM" > "$LIM.new" && chmod --reference="$LIM" "$LIM.new" 2>/dev/null; \
+  if [ -s "$LIM.new" ] || [ ! -s "$LIM" ]; then mv "$LIM.new" "$LIM"; else rm -f "$LIM.new"; echo "limpeza geraria arquivo vazio; abortado"; return 1; fi; }   # mv e atomico
 
 case "${1:-status}" in
 install)
   U=${SUDO_USER:-${PKEXEC_UID:+$(id -nu "$PKEXEC_UID")}}; U=${U:-${AAUSER:-}}; [ -n "$U" ] || { echo "usuario nao identificado"; exit 1; }
+  [[ "$U" =~ ^[a-z_][a-z0-9_-]*$ ]] || { echo "nome de usuario invalido para o sudoers: $U"; exit 1; }
   for f in away-tune away-input away-boot away-root; do [ -f "$SRC/$f" ] || { echo "falta $SRC/$f"; exit 1; }; done
   mkdir -p "$LIB" "$ETC" "$VAR" "$R/etc/systemd/system" "$R/etc/sudoers.d"
   for f in away-tune away-input away-boot away-root; do install -o root -g root -m 755 "$SRC/$f" "$LIB/$f" 2>/dev/null || install -m 755 "$SRC/$f" "$LIB/$f" || { echo "falhou ao copiar $f"; exit 1; }; done
@@ -53,16 +56,18 @@ ExecStart=/usr/local/lib/adaptive-away/away-boot
 WantedBy=multi-user.target
 UNIT
   T=/usr/local/lib/adaptive-away/away-tune
-  printf '%s ALL=(root) NOPASSWD: %s apply, %s rollback, %s status, %s gpu-low, %s gpu-auto, %s set-turbo *, %s set-maxperf *\n' "$U" $T $T $T $T $T $T $T > "$R/etc/sudoers.d/adaptive-away.tmp"
+  mp=$(for n in $(seq 20 100); do printf ', %s set-maxperf %s' "$T" "$n"; done)      # valores enumerados: nada de curinga em regra de root
+  printf '%s ALL=(root) NOPASSWD: %s apply, %s rollback, %s status, %s gpu-low, %s gpu-auto, %s set-turbo 0, %s set-turbo 1%s\n' "$U" $T $T $T $T $T $T $T "$mp" > "$R/etc/sudoers.d/adaptive-away.tmp"
   [ -n "$R" ] || visudo -cf "$R/etc/sudoers.d/adaptive-away.tmp" >/dev/null || { rm -f "$R/etc/sudoers.d/adaptive-away.tmp"; echo "sudoers invalido; abortado"; exit 1; }
   mv "$R/etc/sudoers.d/adaptive-away.tmp" "$R/etc/sudoers.d/adaptive-away"; chmod 440 "$R/etc/sudoers.d/adaptive-away"
-  sys systemctl daemon-reload; sys systemctl enable --now adaptive-away-input.service; sys systemctl enable adaptive-away-boot.service
+  sys systemctl daemon-reload && sys systemctl enable --now adaptive-away-input.service && sys systemctl enable adaptive-away-boot.service \
+    || { echo "FALHOU ao ativar os servicos; instalacao incompleta (rode uninstall para limpar)"; exit 1; }
   say "instalado para $U";;
 uninstall)
-  [ -x "$LIB/away-tune" ] && sys "$LIB/away-tune" rollback
-  if grep -qF -- "$BEG" "$LIM" 2>/dev/null; then limine_clean; sys limine-update; fi
+  if [ -x "$LIB/away-tune" ]; then sys "$LIB/away-tune" rollback || { echo "rollback dos ajustes falhou; nada foi removido (rode de novo ou reinicie)"; exit 1; }; fi
+  if grep -qF -- "$BEG" "$LIM" 2>/dev/null; then limine_clean && sys limine-update || { echo "nao consegui restaurar o Limine; nada foi removido"; exit 1; }; fi
   sys systemctl disable --now adaptive-away-input.service; sys systemctl disable adaptive-away-boot.service
-  rm -f "$R/etc/systemd/sleep.conf.d/10-adaptive-away.conf" "$R/etc/sudoers.d/adaptive-away" "$R/usr/share/polkit-1/actions/org.adaptiveaway.policy" \
+  rm -f "$R/etc/systemd/sleep.conf.d/10-adaptive-away.conf" "$R/etc/sudoers.d/adaptive-away" \
         "$R/etc/systemd/system/adaptive-away-input.service" "$R/etc/systemd/system/adaptive-away-boot.service"
   sys systemctl daemon-reload; rm -rf "$LIB" "$ETC"; say "removido; suspensao original restaurada";;
 stage-suspend)
@@ -76,10 +81,10 @@ stage-virtual)
   [[ "$CON" =~ ^[A-Za-z0-9-]+$ && "$MODE" =~ ^[0-9]+x[0-9]+(@[0-9]+)?$ ]] || { echo "conector/modo invalido"; exit 1; }
   mkdir -p "$VAR"; [ -f "$VAR/limine.default.bak" ] || cp -a "$LIM" "$VAR/limine.default.bak"
   cp -a "$LIM" "$VAR/limine.default.prev"
-  limine_clean
-  [ "$2" = on ] && printf '%s\nKERNEL_CMDLINE[default]+=" video=%s:%se"\n%s\n' "$BEG" "$CON" "$MODE" "$END" >> "$LIM"
+  limine_clean || { cp -a "$VAR/limine.default.prev" "$LIM"; exit 1; }
+  if [ "$2" = on ]; then printf '%s\nKERNEL_CMDLINE[default]+=" video=%s:%se"\n%s\n' "$BEG" "$CON" "$MODE" "$END" >> "$LIM" || { cp -a "$VAR/limine.default.prev" "$LIM"; echo "falha ao gravar $LIM; restaurado"; exit 1; }; fi
   if sys limine-update; then setdesired virtual "$2"; say "monitor virtual agendado: $2 $CON $MODE (vale apos reiniciar)"
-  else cp -a "$VAR/limine.default.prev" "$LIM"; echo "limine-update falhou; configuracao anterior restaurada"; exit 1; fi;;
+  else cp -a "$VAR/limine.default.prev" "$LIM"; sys limine-update; echo "limine-update falhou; configuracao anterior restaurada"; exit 1; fi;;
 status)
   echo "instalado: $([ -x "$LIB/away-root" ] && echo sim || echo nao)"
   echo "suspend desejado: $(getdesired suspend)  aplicado: $([ -f "$R/etc/systemd/sleep.conf.d/10-adaptive-away.conf" ] && echo away || echo original)"

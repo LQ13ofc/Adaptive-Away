@@ -15,14 +15,16 @@ class Sampler:
         out = {}
         for ln in _read(f"{self.proc}/stat").splitlines():
             if re.match(r"cpu\d", ln):
-                v = list(map(int, ln.split()[1:9])); out[ln.split()[0]] = (sum(v), v[3] + v[4])
+                try: v = list(map(int, ln.split()[1:9])); out[ln.split()[0]] = (sum(v), v[3] + v[4])
+                except (ValueError, IndexError): continue
         return out
     def _net(self):
         tot = 0
         for ln in _read(f"{self.proc}/net/dev").splitlines()[2:]:
-            n, _, rest = ln.partition(":"); n = n.strip()
-            if n == "lo" or re.match(r"(veth|docker|virbr|br-|tun|tap)", n): continue
-            f = rest.split(); tot += int(f[0]) + int(f[8])
+            n, sep, rest = ln.partition(":"); n = n.strip()
+            if not sep or n == "lo" or re.match(r"(veth|docker|virbr|br-|br\d|bond|tun|tap)", n): continue    # bridge/bond contam em dobro
+            try: f = rest.split(); tot += int(f[0]) + int(f[8])
+            except (ValueError, IndexError): continue
         return tot
     def _disk(self):
         tot = 0
@@ -43,7 +45,7 @@ class Sampler:
         busy = []
         for k, (t1, i1) in cpu.items():
             t0, i0 = self.cpu.get(k, (t1, i1)); dtt = t1 - t0
-            busy.append((dtt - (i1 - i0)) * 100 / dtt if dtt > 0 else 0)
+            if dtt > 0: busy.append((dtt - (i1 - i0)) * 100 / dtt)      # CPU nova (hotplug) ou parada nao entra como 0%
         s = {"cpu_avg": int(sum(busy) / len(busy)) if busy else 0, "cpu_max": int(max(busy)) if busy else 0,
              "gpu": self.gpu_busy(), "net_kib": max(net - self.net, 0) / 1024 / dt, "disk_mib": max(disk - self.disk, 0) / 1048576 / dt}
         self.t, self.cpu, self.net, self.disk = now, cpu, net, disk
@@ -52,7 +54,7 @@ class Sampler:
 class GpuClients:
     """Uso da GPU AMD por unidade systemd (fdinfo drm-engine-gfx / compute). Estado entre chamadas."""
     def __init__(self, deny, proc="/proc", uid=None):
-        self.deny = re.compile("|".join(deny) + r"|pipewire|wireplumber|xdg-desktop|session|dbus|kdeconnect")
+        self.deny = re.compile("|".join(list(deny) + ["pipewire", "wireplumber", "xdg-desktop", "session", "dbus", "kdeconnect"]))
         self.proc, self.uid = proc, os.getuid() if uid is None else uid
         self.prev, self.t = {}, time.monotonic()
     def scan(self):

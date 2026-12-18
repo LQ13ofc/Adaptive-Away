@@ -28,8 +28,9 @@ class Screen:
     def all_off(self):
         c = self.connectors()
         return bool(c) and all(x["dpms"] == "Off" or x["enabled"] == "disabled" for x in c)
-    def any_on(self):
-        return any(x["dpms"] == "On" and x["enabled"] != "disabled" for x in self.connectors())
+    def any_on(self, ignore=None):
+        """Algum monitor aceso? `ignore` = conector virtual (fica aceso de proposito no modo disable-output)."""
+        return any(x["dpms"] == "On" and x["enabled"] != "disabled" and x["name"] != ignore for x in self.connectors())
 
     def _kscreen(self):
         r = self.run("kscreen-doctor", "-j")
@@ -65,6 +66,13 @@ class Screen:
                 args += [f"output.{o['name']}.position.{o['x']},{o['y']}", f"output.{o['name']}.scale.{o['scale']}"]
                 if o["priority"] == 1: args += [f"output.{o['name']}.primary"]
             if self.run("kscreen-doctor", *args).returncode != 0:
+                known = {o.get("name") for o in self._kscreen()}
+                alive = [o for o in self.saved if o["name"] in known]
+                if known and len(alive) < len(self.saved):      # conector sumiu (monitor desplugado/outra porta): so os que existem
+                    self.saved = alive; self.log("conector salvo sumiu; acendendo so os existentes")
+                    if alive and self.on(method, virtual): return True
+                    if virtual: self.run("kscreen-doctor", f"output.{virtual}.disable")
+                    self._forget(); return self._dpms("on")
                 self.log("FALHOU acender monitor fisico; mantendo estado para nova tentativa"); self._dpms("on"); return False
             if virtual: self.run("kscreen-doctor", f"output.{virtual}.disable")
             self._forget()

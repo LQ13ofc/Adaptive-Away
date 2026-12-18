@@ -51,12 +51,14 @@ DEFAULTS = {
 
 def _merge(base, over):
     out = copy.deepcopy(base)
-    for k, v in (over or {}).items():
+    if not isinstance(over, dict): return out
+    for k, v in over.items():
         if isinstance(v, dict) and isinstance(out.get(k), dict) and k != "profiles":
             out[k] = _merge(out[k], v)
         elif k == "profiles" and isinstance(v, dict):
             for pid, p in v.items():
-                out["profiles"][pid] = {**out["profiles"].get(pid, {}), **p}
+                if isinstance(p, dict): out["profiles"][pid] = {**out["profiles"].get(pid, {}), **p}
+        elif k in base and isinstance(base[k], dict): continue      # tipo errado (ex.: thresholds: 5): mantem o padrao
         else:
             out[k] = v
     return out
@@ -75,30 +77,52 @@ def sanitize(cfg):
         if p.get("ppd") not in ("power-saver", "balanced", "performance"): p["ppd"] = d.get("ppd", "balanced")
         if p.get("max_perf") is not None: p["max_perf"] = int(_num(p["max_perf"], 100, 20, 100))
         if p.get("gpu") not in (None, "low", "auto"): p["gpu"] = None
-        if p.get("turbo") not in (None, True, False): p["turbo"] = None
+        if not (p.get("turbo") is None or isinstance(p.get("turbo"), bool)): p["turbo"] = None
         if p.get("cpu_quota") and not re.fullmatch(r"\d{1,4}%", str(p["cpu_quota"])): p["cpu_quota"] = "100%"
     D = DEFAULTS
     for k, lo, hi in (("auto_enter_minutes", 0, 1440), ("enter_delay", 1, 3600), ("cooldown", 1, 3600), ("wake_grace", 0, 30)):
         cfg[k] = _num(cfg.get(k), D[k], lo, hi)
-    for k, dv in D["thresholds"].items(): cfg["thresholds"][k] = _num(cfg["thresholds"].get(k), dv, 0, 1e7)
+    for k, dv in D["thresholds"].items():
+        cpu = k.endswith(("_core", "_avg")); cfg["thresholds"][k] = _num(cfg["thresholds"].get(k), dv, 1 if cpu or k.endswith("_gpu") else 0, 100 if cpu or k.endswith("_gpu") else 1e7)
+    th = cfg["thresholds"]
+    for a, b in (("heavy", "moderate"), ("moderate", "light")):       # ordem coerente: pesado > moderado > leve
+        for m in ("core", "avg"):
+            if th[f"{a}_{m}"] <= th[f"{b}_{m}"]: th[f"{a}_{m}"] = D["thresholds"][f"{a}_{m}"]; th[f"{b}_{m}"] = D["thresholds"][f"{b}_{m}"]
+    for k in ("enabled", "wake_only_physical", "root_tweaks"):
+        if not isinstance(cfg.get(k), bool): cfg[k] = D[k]
     if cfg.get("screen_off_method") not in ("dpms", "disable-output"): cfg["screen_off_method"] = "dpms"
     vm = cfg["virtual_monitor"]
     if not re.fullmatch(r"[A-Za-z0-9-]+", str(vm.get("connector", ""))): vm["connector"] = D["virtual_monitor"]["connector"]
     if not re.fullmatch(r"\d+x\d+(@\d+)?", str(vm.get("mode", ""))): vm["mode"] = D["virtual_monitor"]["mode"]
     if not isinstance(cfg.get("game_deny"), list): cfg["game_deny"] = list(D["game_deny"])
-    cfg["game_deny"] = [re.escape(x) if False else str(x) for x in cfg["game_deny"] if str(x).strip()]
+    ok = []
+    for x in cfg["game_deny"]:
+        x = str(x).strip()
+        try: re.compile(x)
+        except re.error: x = re.escape(x)       # regex invalida vira texto literal
+        if x: ok.append(x)
+    cfg["game_deny"] = ok
     return cfg
 
-def load(path=CFG_PATH):
+def load(path=CFG_PATH, log=None):
+    """Nunca levanta: arquivo ausente/ilegivel/estranho => padrao. JSON quebrado e guardado em .bad para nao ser sobrescrito sem aviso."""
     try:
-        with open(path) as f: return sanitize(_merge(DEFAULTS, json.load(f)))
-    except (OSError, ValueError):
+        with open(path) as f: raw = json.load(f)
+    except OSError: return copy.deepcopy(DEFAULTS)
+    except ValueError:
+        try: os.replace(path, path + ".bad")
+        except OSError: pass
+        if log: log(f"config.json invalido: guardado em {path}.bad; usando padrao")
+        return copy.deepcopy(DEFAULTS)
+    try: return sanitize(_merge(DEFAULTS, raw))
+    except Exception as e:
+        if log: log(f"config.json com valores inesperados ({e!r}); usando padrao")
         return copy.deepcopy(DEFAULTS)
 
 def save(cfg, path=CFG_PATH):
     os.makedirs(os.path.dirname(path), exist_ok=True)
-    tmp = path + ".tmp"
-    with open(tmp, "w") as f: json.dump(cfg, f, indent=2, ensure_ascii=False)
+    tmp = f"{path}.{os.getpid()}.tmp"
+    with open(tmp, "w") as f: json.dump(cfg, f, indent=2, ensure_ascii=False); f.flush(); os.fsync(f.fileno())
     os.replace(tmp, path)   # troca atomica: o daemon nunca le arquivo pela metade
 
 def mtime(path=CFG_PATH):

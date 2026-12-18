@@ -18,17 +18,25 @@ elif cmd == "status":
     print(f"input fisico (helper): {'ativo' if s['helper'] else 'nao instalado'} | ajustes de root: {'sim' if s['have_root'] else 'nao'} | metodo: {s['method']}")
     print("sinais:", s["signals"] or "-"); print("jogo limitado:", s["throttled"] or "-")
 elif cmd == "sunshine":
-    import re, shutil
-    conf = os.path.expanduser("~/.config/sunshine/sunshine.conf"); here = os.path.dirname(os.path.realpath(__file__)); sub = sys.argv[2] if len(sys.argv) > 2 else "status"
-    txt = open(conf).read(); m = re.search(r"^global_prep_cmd\s*=\s*(\[.*\])\s*$", txt, re.M); arr = json.loads(m.group(1)) if m else []
-    on = any("away-stream" in e.get("do", "") for e in arr)
+    sub = sys.argv[2] if len(sys.argv) > 2 else "status"
+    if sub not in ("on", "off", "status"): print("uso: away sunshine on|off|status"); sys.exit(2)
+    import re
+    conf = os.environ.get("SUNSHINE_CONF") or os.path.expanduser("~/.config/sunshine/sunshine.conf")
+    here = os.path.dirname(os.path.realpath(__file__))
+    if not os.path.exists(conf): print(f"{conf} nao existe: abra o Sunshine uma vez para ele criar a configuracao"); sys.exit(1)
+    txt = open(conf).read(); m = re.search(r"^global_prep_cmd\s*=\s*", txt, re.M); arr, span = [], None
+    if m:        # o array pode ocupar varias linhas: decodifica a partir do '['
+        try: arr, end = json.JSONDecoder().raw_decode(txt, m.end()); span = (m.start(), end)
+        except ValueError: print("global_prep_cmd existe mas nao e JSON valido; nao vou mexer. Corrija ou remova a linha."); sys.exit(1)
+        if not isinstance(arr, list): print("global_prep_cmd inesperado; nao vou mexer."); sys.exit(1)
+    on = any("away-stream" in e.get("do", "") for e in arr if isinstance(e, dict))
     if sub == "status": print("integrado" if on else "nao integrado")
-    elif sub in ("on", "off"):
-        shutil.copy2(conf, conf + ".bak-" + time.strftime("%H%M%S"))
-        arr = [e for e in arr if "away-stream" not in e.get("do", "")]
+    else:
+        arr = [e for e in arr if not (isinstance(e, dict) and "away-stream" in e.get("do", ""))]
         if sub == "on": arr.append({"do": f"{here}/away-stream start", "undo": f"{here}/away-stream stop"})
         line = "global_prep_cmd = " + json.dumps(arr, ensure_ascii=False, separators=(",", ":"))
-        txt = txt[:m.start()] + line + txt[m.end():] if m else txt.rstrip("\n") + "\n" + line + "\n"
-        open(conf, "w").write(txt); print(f"sunshine {sub}: reinicie o Sunshine para valer (systemctl --user restart app-dev.lizardbyte.app.Sunshine.service)")
-    else: print("uso: away sunshine on|off|status"); sys.exit(2)
+        txt2 = txt[:span[0]] + line + txt[span[1]:] if span else txt.rstrip("\n") + "\n" + line + "\n"
+        bak = f"{conf}.bak-{time.strftime('%Y%m%d-%H%M%S')}"; open(bak, "w").write(txt)
+        tmp = f"{conf}.{os.getpid()}.tmp"; open(tmp, "w").write(txt2); os.replace(tmp, conf)     # gravacao atomica
+        print(f"sunshine {sub}: backup em {bak}. Reinicie o Sunshine para valer.")
 else: print(__doc__); sys.exit(2)

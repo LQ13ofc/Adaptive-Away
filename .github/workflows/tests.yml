@@ -7,9 +7,19 @@ jobs:
       - uses: actions/checkout@v4
       - name: sintaxe
         run: |
-          for f in away-daemon away-ctl away-input aaway/*.py; do python3 -m py_compile "$f"; done
-          for f in away-tune away-root away-boot away-stream; do bash -n "$f"; done
-      - name: away-tune (sysfs falso, com falhas injetadas)
-        run: bash tests/tune.sh
-      - name: daemon (falhas injetadas)
+          for f in away-daemon away-ctl away-input aaway/*.py tests/*.py; do python3 -m py_compile "$f"; done
+          for f in away-tune away-root away-boot away-stream install-user.sh tests/*.sh; do bash -n "$f"; done
+      - name: shellcheck (erros)
+        run: shellcheck -S error away-tune away-root away-boot away-stream install-user.sh
+      - name: unitarios
+        run: python3 tests/unit.py
+      - name: daemon, falhas injetadas
         run: python3 tests/fault.py
+      - name: away-tune (sysfs falso)
+        run: bash tests/tune.sh
+      - name: away-root / away-boot (simulado)
+        run: bash tests/root-dry.sh
+      - name: away sunshine
+        run: bash tests/sunshine.sh
+      - name: daemon real contra monitores falsos
+        run: bash tests/itest-virtual.sh

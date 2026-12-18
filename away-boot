@@ -6,8 +6,9 @@ R=${AAROOT:-}; D=$R/etc/adaptive-away/desired; DROP=$R/etc/systemd/sleep.conf.d/
 mkdir -p "$R/var/lib/adaptive-away" "$(dirname $DROP)"
 want=$(sed -n 's/^suspend=//p' "$D" 2>/dev/null | tail -1)
 case "$want" in
-  away) printf '[Sleep]\nAllowSuspend=no\nAllowHibernate=no\nAllowSuspendThenHibernate=no\nAllowHybridSleep=no\n' > "$DROP"; r="away aplicado";;
-  original) rm -f "$DROP"; r="original restaurado";;
+  away) printf '[Sleep]\nAllowSuspend=no\nAllowHibernate=no\nAllowSuspendThenHibernate=no\nAllowHybridSleep=no\n' > "$DROP" && r="away aplicado" || r="FALHOU ao gravar $DROP";;
+  original) rm -f "$DROP" && r="original restaurado" || r="FALHOU ao remover $DROP";;
   *) r="sem pedido (suspend=${want:-vazio}); nada a fazer";;
 esac
-echo "$(date -Is) $r" >> "$R/var/lib/adaptive-away/boot.log"; logger -t adaptive-away "boot: $r"
+LOG="$R/var/lib/adaptive-away/boot.log"; echo "$(date -Is) $r" >> "$LOG"; tail -n 200 "$LOG" > "$LOG.t" && mv "$LOG.t" "$LOG"   # log limitado
+logger -t adaptive-away "boot: $r"; case "$r" in FALHOU*) exit 1;; esac

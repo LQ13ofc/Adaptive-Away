@@ -1,8 +1,9 @@
 #!/bin/bash
-# Teste com monitor fisico + virtual FALSOS (nunca toca no monitor real): entrada, saida por input fisico, queda do daemon.
-cd "$(dirname "$0")/.."
-cmd() { python3 -c "import socket,sys;s=socket.socket(socket.AF_UNIX,socket.SOCK_DGRAM);s.sendto(sys.argv[1].encode(),sys.argv[2])" "$1" "$T/rt/away.sock"; }
-T=$(mktemp -d); mkdir -p $T/drm $T/bin $T/run $T/rt
+# Daemon REAL (processo) contra monitor fisico + virtual FALSOS: entrada, saida por input fisico, queda do daemon, config invalida.
+# Falha (exit 1) se qualquer expectativa nao se cumprir. Nunca toca no monitor real.
+cd "$(dirname "$0")/.." || exit 1
+T=$(mktemp -d); mkdir -p $T/drm $T/bin $T/run $T/rt; fail=0; PIDS=""
+trap 'kill $PIDS 2>/dev/null; rm -rf $T' EXIT
 for c in DP-1 HDMI-A-2; do mkdir $T/drm/card1-$c; echo connected > $T/drm/card1-$c/status; echo On > $T/drm/card1-$c/dpms; done
 echo enabled > $T/drm/card1-DP-1/enabled; echo disabled > $T/drm/card1-HDMI-A-2/enabled
 cat > $T/bin/kscreen-doctor <<EOF
@@ -29,15 +30,28 @@ EOF
 chmod +x $T/bin/kscreen-doctor
 printf '{"screen_off_method":"disable-output","wake_grace":1,"cooldown":4}' > $T/cfg.json
 export PATH=$T/bin:$PATH AWAY_RT=$T/rt AWAY_RUNDIR=$T/run AWAY_DRM=$T/drm AWAY_CFG=$T/cfg.json
-en() { echo "fisico=$(cat $T/drm/card1-DP-1/enabled) virtual=$(cat $T/drm/card1-HDMI-A-2/enabled)"; }
-orig=$(powerprofilesctl get); touch $T/run/helper; (while sleep 3; do touch $T/run/helper; done) & HB=$!
-./away-daemon > $T/d.log 2>&1 & D=$!; sleep 5
-echo "1 normal:          $(en)  [fisico=enabled virtual=disabled]"
-cmd enter; sleep 5; echo "2 away:            $(en)  [fisico=disabled virtual=enabled]"
-kill -9 $D; sleep 1; echo "3 daemon morreu:   $(en)  (estado persistido: $(ls $T/rt | grep -c away.screen))"
-./away-daemon >> $T/d.log 2>&1 & D=$!; sleep 5; echo "4 daemon voltou:   $(en)  [fisico=enabled virtual=disabled]"
-cmd enter; sleep 5; echo "5 away de novo:    $(en)"
-date +%s.%N > $T/run/last-input; sleep 5; echo "6 input fisico:    $(en)  [fisico=enabled virtual=disabled]"
-echo '{"profiles":{"idle":{"ppd":"banana","max_perf":9999,"gpu":"xx","cpu_quota":"abc"}},"cooldown":"x","screen_off_method":"?"}' > $T/cfg.json; sleep 6
-echo "7 config invalida: daemon vivo=$(kill -0 $D 2>/dev/null && echo sim || echo NAO)  $(grep -c 'ERRO' $T/d.log) erros"
-kill $HB $D; sleep 1; echo "--- log"; cut -c1-120 $T/d.log; powerprofilesctl set $orig; rm -rf $T
+cmd() { python3 -c "import socket,sys;s=socket.socket(socket.AF_UNIX,socket.SOCK_DGRAM);s.sendto(sys.argv[1].encode(),sys.argv[2])" "$1" "$T/rt/away.sock"; }
+phys() { cat $T/drm/card1-DP-1/enabled; }; virt() { cat $T/drm/card1-HDMI-A-2/enabled; }
+# espera ate 12 s por uma condicao (sem sleep fixo)
+wait_for() { for _ in $(seq 60); do eval "$1" && return 0; sleep 0.2; done; return 1; }
+ok() { if wait_for "$2"; then echo "ok     $1"; else echo "FALHOU $1  (fisico=$(phys) virtual=$(virt))"; fail=1; fi; }
+touch $T/run/helper; (while sleep 3; do touch $T/run/helper; done) & PIDS="$!"
+./away-daemon > $T/d.log 2>&1 & D=$!; PIDS="$PIDS $D"
+wait_for '[ -S $T/rt/away.sock ]'
+ok "1 normal: fisico aceso, virtual apagado" '[ "$(phys)" = enabled ] && [ "$(virt)" = disabled ]'
+cmd enter; ok "2 away: fisico desativado, virtual ativo" '[ "$(phys)" = disabled ] && [ "$(virt)" = enabled ]'
+kill -9 $D; sleep 0.5
+ok "3 daemon morto: estado da tela persistido" '[ -f $T/rt/away.screen ]'
+./away-daemon >> $T/d.log 2>&1 & D=$!; PIDS="$PIDS $D"
+ok "4 daemon volta e acende o fisico" '[ "$(phys)" = enabled ] && [ "$(virt)" = disabled ]'
+wait_for '[ -S $T/rt/away.sock ]'; cmd enter; ok "5 away de novo" '[ "$(phys)" = disabled ]'
+sleep 1.5; date +%s.%N > $T/run/last-input
+ok "6 input fisico sai do away" '[ "$(phys)" = enabled ] && [ "$(virt)" = disabled ]'
+echo '{"profiles":{"idle":{"ppd":"banana","max_perf":9999,"gpu":"xx","cpu_quota":"abc"}},"cooldown":"x","screen_off_method":"?"}' > $T/cfg.json
+ok "7 config invalida: daemon recarrega e segue vivo" 'grep -q "configuracao recarregada" $T/d.log && kill -0 $D'
+echo '{{{' > $T/cfg.json
+ok "8 JSON quebrado: guardado em .bad, daemon vivo" '[ -f $T/cfg.json.bad ] && kill -0 $D'
+cmd enter; ok "9 enter apos config quebrada (padrao = dpms): tela apaga" '[ "$(cat $T/drm/card1-DP-1/dpms)" = Off ]'
+kill -TERM $D; ok "10 parar o servico durante o away acende a tela" '[ "$(cat $T/drm/card1-DP-1/dpms)" = On ]'
+echo "--- log"; cut -c1-110 $T/d.log | tail -12
+[ $fail = 0 ] && echo "TUDO OK" || { echo "HA FALHAS"; exit 1; }

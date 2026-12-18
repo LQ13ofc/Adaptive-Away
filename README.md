@@ -1,51 +1,66 @@
 # Adaptive Away Mode
 
-PC sempre ligado. Em Away o monitor apaga e o sistema se adapta ao que roda; teclado, mouse ou controle FISICO traz tudo de volta.
+PC sempre ligado, estilo Mac Mini. Em **Away** o monitor apaga e o sistema se adapta ao que está rodando (repouso, transferência, tarefas, compilação, IA/GPU, jogo limitado, stream). Teclado, mouse ou controle **físico** traz tudo de volta. Tudo é reversível.
 
-## Peças
-- `away-daemon` (serviço de usuário `away-daemon`): escolhe o perfil pela situação (repouso, transferência, leve, moderado, pesado, IA/GPU, jogo limitado, stream, seguro). Config: `~/.config/adaptive-away/config.json` (recarrega sozinha; valor inválido volta ao padrão).
-- `away` (CLI): `status | enter | leave | emergency | reload | on | off | sunshine on|off|status`. `modo-sleep` = `away enter`.
-- `away-input` (root): vigia só dispositivos físicos; ignora virtuais (libvirtualhid do Sunshine), sensores de movimento e deriva de analógico.
-- `away-root` (root): `install`, `uninstall`, `stage-suspend away|original` (vale no próximo boot), `stage-virtual on|off` (parâmetro do kernel no Limine, vale após reiniciar).
-- `away-boot` (root, boot) aplica a suspensão agendada. `away-tune` (root): SATA, PCI, turbo, frequência máxima, GPU.
-- `away-stream`: chamado pelo Sunshine. `away-game`, `away-watch`: legados (o `away-watch` está desativado).
-- `tests/`: `itest-basico.sh` e `itest-virtual.sh` (monitor e input falsos; nunca tocam no monitor real).
+Testado no CachyOS com KDE Plasma 6 (Wayland), RX 6600 como GPU principal e i9-9900K.
 
-## Instalação e uso
+## Requisitos
+- Linux com systemd, KDE Plasma (`kscreen-doctor`, do pacote `kscreen`), `power-profiles-daemon`, python 3, `sudo`, `procps` (`pgrep`), `util-linux` (`logger`).
+- Opcional: Sunshine (integração de stream), bootloader Limine (monitor virtual).
 
-Requisitos: Linux com systemd, KDE Plasma (Wayland), `power-profiles-daemon`, python 3, `sudo`. Testado no CachyOS com KDE 6, RX 6600 e i9-9900K.
-
+## Instalação
 ```bash
 git clone https://github.com/LQ13ofc/Adaptive-Away.git ~/adaptive-away
 cd ~/adaptive-away
 ```
-
-1. **Parte de usuário** (sem root): serviço e comando `away`. Desfaz com `./install-user.sh remove`.
+1. **Parte de usuário** (sem root). Desfaz com `./install-user.sh remove`.
 ```bash
 ./install-user.sh
 away status
 ```
-2. **Parte de root** (detector de input físico, ajustes de SATA/PCI/turbo/GPU, regra sudo restrita):
+2. **Parte de root**: detector de input físico, ajustes de SATA/PCI/turbo/GPU e regra sudo restrita (valores enumerados, sem curinga).
 ```bash
 sudo ~/adaptive-away/away-root install
 ```
+Depois de um `git pull` que mude `away-tune`, `away-input`, `away-boot` ou `away-root`, rode o `install` de novo: esses scripts são copiados para `/usr/local/lib/adaptive-away`.
+
 3. **Opcional, vale após reiniciar:**
 ```bash
-sudo ~/adaptive-away/away-root stage-suspend away      # desativa a suspensão real; volte com: original
-sudo ~/adaptive-away/away-root stage-virtual on        # monitor virtual (Limine) para o Sunshine
-away sunshine on                                       # integra o Sunshine; reinicie o Sunshine depois
+sudo ~/adaptive-away/away-root stage-suspend away     # desativa a suspensão real; volte com: original
+sudo ~/adaptive-away/away-root stage-virtual on       # monitor virtual (Limine) para o Sunshine
+away sunshine on                                      # integra o Sunshine; reinicie o Sunshine depois
 ```
 
-Uso diário: `away enter` apaga o monitor e economiza; teclado, mouse ou controle físico desfazem. `away status` mostra o perfil atual. `away emergency` restaura tudo.
+## Uso
+| Comando | Efeito |
+|---|---|
+| `away enter` | entra em Away agora |
+| `away status` | modo, perfil, sinais, jogo limitado |
+| `away leave` / `away emergency` | sai e restaura tudo |
+| `away off` / `away on` | para / liga o daemon (parar desfaz tudo) |
+| `away sunshine on\|off\|status` | integração com o Sunshine (faz backup do `sunshine.conf`) |
 
-Testes (monitor, input e sysfs falsos, com falhas injetadas): `python3 tests/fault.py`, `bash tests/tune.sh`, `bash tests/itest-basico.sh`, `bash tests/itest-virtual.sh`.
+Configuração em `~/.config/adaptive-away/config.json` (recarrega sozinha). Campo inválido volta ao padrão; JSON quebrado é guardado em `config.json.bad`.
+
+## Como funciona
+- `away-daemon` (serviço de usuário): escolhe o perfil pela carga (CPU, rede, disco, GPU por aplicativo) com histerese; aplica perfil de energia, turbo, frequência máxima, nível da GPU e limite de CPU para jogos.
+- `away-input` (root): vigia só dispositivos físicos. Ignora virtuais (libvirtualhid do Sunshine), sensores e deriva de analógico. Se morrer, o daemon percebe (batimento de 5 s) e deixa de depender dele.
+- `away-tune` (root, via sudo restrito): ajustes reversíveis; nunca toca em rede, entrada, USB, nvme nem amdgpu.
+- `away-root`: instala/remove; agenda troca da suspensão e do monitor virtual, que só valem após reiniciar.
+- `away-stream`: hook do Sunshine; usa o monitor virtual se existir, senão acende o físico.
 
 ## Desfazer
-- `away off` para o daemon, que desfaz tudo ao sair. `away emergency` restaura na hora.
-- `sudo ~/adaptive-away/away-root uninstall`: remove serviços, regra de root e monitor virtual; restaura a suspensão original.
+- `away emergency` restaura na hora. `away off` para o daemon.
+- `sudo ~/adaptive-away/away-root uninstall`: reverte os ajustes, o Limine e a suspensão e remove tudo. Se não conseguir reverter, aborta sem remover nada.
+- Se o daemon cair com o monitor físico desativado, o estado fica em disco e a tela volta ao reiniciar o serviço.
 
 ## Decisões
 - Wi-Fi power save fica desligado (o Sunshine transmite por Wi-Fi).
 - ASPM fora do automático (pode travar a GPU).
-- A RX 6600 é a GPU principal e não entra em D3cold com o KDE nela.
-- Se o daemon cair com o monitor físico desativado, o estado fica em disco e a tela volta ao reiniciar o serviço.
+
+## Testes (sem root, monitor e sysfs falsos, com falhas injetadas)
+```bash
+python3 tests/unit.py && python3 tests/fault.py
+bash tests/tune.sh && bash tests/root-dry.sh && bash tests/sunshine.sh && bash tests/itest-virtual.sh
+```
+Não verificado em hardware real: monitor virtual com o Sunshine, fps do jogo limitado, consumo em watts.

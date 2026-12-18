@@ -22,6 +22,14 @@ def read_float(p):
     try: return float(open(p).read().strip())
     except (OSError, ValueError): return 0.0
 
+def coalesce(cmds):
+    """Varios comandos acumulados no socket viram um so: emergencia ganha de tudo; senao vale o ultimo enter/leave.
+    (80 comandos enter/leave seguidos nao podem virar 80 ciclos de tela.) `reload` nao conta como estado."""
+    cmds = [c for c in cmds if c in ("enter", "leave", "emergency", "reload")]
+    if "emergency" in cmds: return "emergency"
+    state = [c for c in cmds if c != "reload"]
+    return state[-1] if state else ("reload" if cmds else "")
+
 def choose(sig, cfg, games, compute, streaming):
     """Situacao -> id de perfil. Especiais (stream, jogo, GPU) tem prioridade; o resto e por carga."""
     t = cfg["thresholds"]
@@ -209,8 +217,13 @@ class Daemon:
             fast = self.mode == "away" and time.time() - self.enter_ts < self.cfg["wake_grace"] + 1
             r, _, _ = select.select([self.sock], [], [], 0.3 if fast else 2 if self.mode == "away" else 4)
             if r:
-                try: self.pending = self.sock.recv(64).decode(errors="ignore").strip()
-                except OSError: pass
+                got = []
+                try:
+                    while True:      # esvazia a fila: so o resultado liquido importa
+                        got.append(self.sock.recv(64).decode(errors="ignore").strip()); self.sock.setblocking(False)
+                except (BlockingIOError, OSError): pass
+                finally: self.sock.setblocking(True)
+                self.pending = coalesce(got)
 
 if __name__ == "__main__":
     Daemon().run()

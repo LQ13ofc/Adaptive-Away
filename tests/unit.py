@@ -38,6 +38,14 @@ check("choose: CPU pesada", ch(cpu_max=95) == "heavy")
 check("choose: stream ganha de tudo", M.choose({**base, "cpu_max": 99}, cfgd, ["g"], ["c"], True) == "stream")
 check("choose: jogo ganha de carga", M.choose({**base, "cpu_max": 99}, cfgd, ["g"], [], False) == "game")
 
+# ---- coalescencia de comandos
+co = M.coalesce
+check("coalesce: enter+leave colados = leave", co(["enter", "leave"]) == "leave" and co(["leave", "enter"]) == "enter")
+check("coalesce: emergencia ganha", co(["enter", "emergency", "enter"]) == "emergency")
+check("coalesce: lixo e vazio ignorados", co(["", "banana", "\xff"]) == "" and co([]) == "")
+check("coalesce: reload so quando nao ha enter/leave", co(["reload"]) == "reload" and co(["reload", "enter"]) == "enter")
+check("coalesce: 80 comandos viram 1", co(["enter", "leave"] * 40) == "leave")
+
 # ---- Actions
 calls = []
 def fake(*a, timeout=15):

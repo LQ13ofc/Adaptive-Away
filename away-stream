@@ -25,10 +25,14 @@ start)
   else echo plain > "$FLAG"; fi
   log "stream iniciado";;
 stop)
-  woke=$(cat "$FLAG" 2>/dev/null); rm -f "$FLAG"; log "stream encerrado"; [ "$woke" = virtual ] && exit 0
+  woke=$(cat "$FLAG" 2>/dev/null); t0=$(stat -c %Y "$FLAG" 2>/dev/null || echo 0); rm -f "$FLAG"; log "stream encerrado"; [ "$woke" = virtual ] && exit 0
   if [ "$woke" = woke ]; then
-    # folga: reconexao rapida do cliente nao apaga a tela; novo stream cancela (FLAG volta a existir)
-    ( sleep ${STOP_GRACE:-30}; [ -f "$FLAG" ] || $KS --dpms off ) >/dev/null 2>&1 &
+    # folga: reconexao rapida do cliente nao apaga a tela; novo stream cancela (FLAG volta a existir).
+    # Se voce sentou no PC (input fisico depois do inicio do stream), a tela NAO apaga na sua cara.
+    ( sleep ${STOP_GRACE:-30}; [ -f "$FLAG" ] && exit 0
+      li=$(cat "${AWAY_RUNDIR:-/run/adaptive-away}/last-input" 2>/dev/null || echo 0)
+      awk -v a="$li" -v b="$t0" 'BEGIN{exit !(a>b)}' && { logger -t adaptive-away "stream terminou, mas houve input fisico: tela fica acesa"; exit 0; }
+      $KS --dpms off ) >/dev/null 2>&1 &
     disown
   fi;;
 *) echo "uso: $0 start|stop" >&2; exit 2;;

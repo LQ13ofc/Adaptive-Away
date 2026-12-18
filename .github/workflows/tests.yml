@@ -10,7 +10,7 @@ jobs:
           for f in away-daemon away-ctl away-input aaway/*.py tests/*.py; do python3 -m py_compile "$f"; done
           for f in away-tune away-root away-boot away-stream install-user.sh tests/*.sh; do bash -n "$f"; done
       - name: shellcheck (erros)
-        run: shellcheck -S error away-tune away-root away-boot away-stream install-user.sh
+        run: shellcheck -S error away-tune away-root away-boot away-suspend away-stream install-user.sh
       - name: unitarios
         run: python3 tests/unit.py
       - name: daemon, falhas injetadas

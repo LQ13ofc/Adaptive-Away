@@ -50,7 +50,10 @@ class Daemon:
     # ---------- estado ----------
     def streaming(self):
         if not os.path.exists(F_STREAM): return False
-        if subprocess.run(["pgrep", "-x", "sunshine"], capture_output=True).returncode != 0:
+        try: age = time.time() - os.stat(F_STREAM).st_mtime
+        except OSError: return False
+        # marca presa (o undo do Sunshine nunca rodou): stream de verdade nao dura 12 h sem reconectar
+        if age > 12 * 3600 or subprocess.run(["pgrep", "-x", "sunshine"], capture_output=True).returncode != 0:
             try: os.remove(F_STREAM)
             except OSError: pass
             log("marca de stream velha removida (sunshine parado)"); return False

@@ -6,6 +6,7 @@ import errno, fcntl, glob, os, re, select, signal, struct, sys, time
 
 RUNDIR = os.environ.get("AWAY_RUNDIR", "/run/adaptive-away")
 SYS = os.environ.get("AWAY_SYSINPUT", "/sys/class/input")
+DEVDIR = os.environ.get("AWAY_DEVINPUT", "/dev/input")      # sobrescritos so nos testes
 EVSZ = struct.calcsize("llHHi")
 EV_KEY, EV_REL, EV_ABS = 1, 2, 3
 DENY_NAME = re.compile(r"HDA |PC Speaker|WMI|Video Bus|Lid Switch|Motion Sensors|IMU|Accelerometer|Gyro", re.I)
@@ -62,7 +63,7 @@ class Watcher:
         self.ep, self.devs, self.last_write = select.epoll(), {}, 0.0
     def scan(self):
         seen = set()
-        for p in glob.glob("/dev/input/event*"):
+        for p in glob.glob(f"{DEVDIR}/event*"):
             ev = os.path.basename(p); seen.add(p)
             if p in {d.path for d in self.devs.values()}: continue
             ok, why = classify(ev)

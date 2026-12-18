@@ -19,6 +19,8 @@ jobs:
         run: bash tests/tune.sh
       - name: away-root / away-boot (simulado)
         run: bash tests/root-dry.sh
+      - name: away-input (dispositivos falsos)
+        run: python3 tests/input-e2e.py
       - name: away sunshine
         run: bash tests/sunshine.sh
       - name: daemon real contra monitores falsos

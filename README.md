@@ -43,6 +43,9 @@ away sunshine on                                      # integra o Sunshine; rein
 
 Configuração em `~/.config/adaptive-away/config.json` (recarrega sozinha). Campo inválido volta ao padrão; JSON quebrado é guardado em `config.json.bad`.
 
+## Jogo aberto com a tela apagada (sem stream)
+Roda devagar de propósito, só em Away e nunca durante stream. Quatro freios somados: perfil `power-saver`, turbo desligado, GPU em `low` e limite de CPU. Para um teto de fps de verdade, o perfil `game` também congela e descongela o jogo em ciclos de 100 ms (`duty` 0,35 = roda 35% do tempo, então o fps cai para cerca de 35% do que sobrar). Mede-se no `glxgears` sem vsync: 22 mil fps sem Away, 2,7 mil só com os freios, 950 com o ciclo. Ajuste `duty` do perfil `game` em `config.json` (1.0 desliga o congelamento). Tudo é descongelado ao sair, ao parar o serviço (`ExecStopPost`) e na partida seguinte após uma queda.
+
 ## Como funciona
 - `away-daemon` (serviço de usuário): escolhe o perfil pela carga (CPU, rede, disco, GPU por aplicativo) com histerese; aplica perfil de energia, turbo, frequência máxima, nível da GPU e limite de CPU para jogos.
 - `away-input` (root): vigia só dispositivos físicos. Ignora virtuais (libvirtualhid do Sunshine), sensores e deriva de analógico. Se morrer, o daemon percebe (batimento de 5 s) e deixa de depender dele.

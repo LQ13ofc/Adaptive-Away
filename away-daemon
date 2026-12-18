@@ -9,7 +9,7 @@ from aaway.screen import Screen
 from aaway.signals import Sampler, GpuClients
 
 RT = os.environ.get("AWAY_RT") or os.environ.get("XDG_RUNTIME_DIR", "/tmp")
-F_CMD, F_STATUS, F_ORIG, F_STREAM, F_SCREEN, F_SOCK = (f"{RT}/away.{x}" for x in ("cmd", "status", "orig", "stream", "screen", "sock"))
+F_CMD, F_STATUS, F_ORIG, F_STREAM, F_SCREEN, F_SOCK, F_FROZEN = (f"{RT}/away.{x}" for x in ("cmd", "status", "orig", "stream", "screen", "sock", "frozen"))
 RUNDIR = os.environ.get("AWAY_RUNDIR", "/run/adaptive-away")        # escrito pelo helper de root
 F_INPUT, F_HELPER = f"{RUNDIR}/last-input", f"{RUNDIR}/helper"
 
@@ -37,7 +37,7 @@ def choose(sig, cfg, games, compute, streaming):
 class Daemon:
     def __init__(self):
         self.cfg, self.cfg_t = C.load(log=log), C.mtime()
-        self.act, self.screen = Actions(log), Screen(os.environ.get("AWAY_DRM", "/sys/class/drm"), log=log, state_file=F_SCREEN)
+        self.act, self.screen = Actions(log, freeze_state=F_FROZEN), Screen(os.environ.get("AWAY_DRM", "/sys/class/drm"), log=log, state_file=F_SCREEN)
         self.sampler, self.gpu = Sampler(), GpuClients(self.cfg["game_deny"])
         self.mode, self.profile, self.enter_ts, self.entered_by = "normal", None, 0.0, None
         self.low_since, self.off_since, self.last_reoff = 0.0, 0.0, 0.0
@@ -86,7 +86,7 @@ class Daemon:
     def write_status(self):
         st = {"mode": self.mode, "profile": self.profile, "since": self.enter_ts, "entered_by": self.entered_by,
               "signals": {k: round(v, 1) for k, v in self.sig.items()}, "helper": self.helper_ok(), "have_root": self.act.have_root,
-              "method": self.cfg["screen_off_method"], "throttled": sorted(self.act.throttled), "ts": time.time()}
+              "method": self.cfg["screen_off_method"], "throttled": sorted(self.act.throttled), "frozen": len(self.act.limiter.paths), "ts": time.time()}
         tmp = F_STATUS + ".tmp"; open(tmp, "w").write(json.dumps(st)); os.replace(tmp, F_STATUS)
 
     # ---------- entrar / sair ----------
@@ -186,13 +186,14 @@ class Daemon:
         self.act.apply_profile(want, self.cfg["profiles"][want], games)
 
     def stop(self, *_):
-        try: self.leave("servico parou")
+        try: self.act.limiter.clear(); self.leave("servico parou")
         finally:
             try: os.remove(F_SOCK)
             except OSError: pass
             sys.exit(0)
 
     def run(self):
+        self.act.limiter.thaw_leftover()          # queda anterior com jogo congelado: descongela antes de tudo
         if self.screen.saved:        # o daemon caiu com o monitor fisico desativado: acende ANTES de qualquer outra coisa
             log("monitor ficou desativado por uma queda; restaurando"); v = self.cfg["virtual_monitor"]; self.screen.on(self.cfg["screen_off_method"], v["connector"])
         if os.path.exists(F_ORIG): log("sobra de execucao anterior: restaurando"); self.mode = "away"; self.leave("recuperacao")

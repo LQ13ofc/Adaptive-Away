@@ -22,6 +22,11 @@ for _ in $(seq 40); do sleep 0.5; away status | grep -q "perfil game\|jogo limit
 echo "   $(away status | sed -n '1p;4p' | tr '\n' ' ')"
 ok "glxgears em Away detectado como jogo e limitado" '[ -n "$got" ]'
 q=$(systemctl --user show app-away-teste.scope -p CPUQuotaPerSecUSec --value 2>/dev/null); ok "CPUQuota aplicada na unidade ($q)" '[ -n "$q" ] && [ "$q" != infinity ]'
+CGP=/sys/fs/cgroup$(systemctl --user show app-away-teste.scope -p ControlGroup --value)
+ok "limitador ativo (jogo em ciclo de congelamento)" 'grep -q "^frozen [01]" $CGP/cgroup.events && away status --json 2>/dev/null; [ "$(python3 -c "import json,os;print(json.load(open(os.environ[\"XDG_RUNTIME_DIR\"]+\"/away.status\")).get(\"frozen\",0))")" -ge 1 ]'
+# kill -9 com o jogo possivelmente congelado: apos o restart nada pode ficar congelado
+systemctl --user kill -s KILL away-daemon; sleep 5; ok "kill -9 com jogo em Away: nada fica congelado" '[ "$(cat $CGP/cgroup.freeze)" = 0 ] && grep -q "^frozen 0" $CGP/cgroup.events'
+away enter >/dev/null; sleep 3
 pkill -x glxgears; sleep 1; wait $GP 2>/dev/null; away leave >/dev/null; wait_mode normal; sleep 1.5; ok "apos jogo+leave: estado base" '[ "$(snap)" = "$BASE" ]'
 # e) daemon morto com kill -9 em Away: o systemd reinicia e o daemon restaura
 away enter >/dev/null; wait_mode away; sleep 1; systemctl --user kill -s KILL away-daemon; sleep 6

@@ -19,7 +19,7 @@ PROFILES = {
                     "desc": "Carga alta na CPU: libera toda a potência."},
     "gpu_compute": {"name": "IA / GPU",           "icon": "applications-science-symbolic",  "ppd": "performance", "turbo": True,  "max_perf": 100, "gpu": "auto", "cpu_quota": None,
                     "desc": "Inferência ou computação na GPU (não é jogo)."},
-    "game":        {"name": "Jogo limitado",      "icon": "applications-games-symbolic",          "ppd": "power-saver", "turbo": False, "max_perf": 100, "gpu": "low",  "cpu_quota": "100%",
+    "game":        {"name": "Jogo limitado",      "icon": "applications-games-symbolic",          "ppd": "power-saver", "turbo": False, "max_perf": 100, "gpu": "low",  "cpu_quota": "100%", "duty": 0.35,
                     "desc": "Jogo aberto sem ninguém jogando: roda devagar (cerca de 15 a 30 fps)."},
     "stream":      {"name": "Sunshine (stream)",  "icon": "computer-symbolic",         "ppd": "performance", "turbo": True,  "max_perf": 100, "gpu": "auto", "cpu_quota": None,
                     "desc": "Alguém está transmitindo pelo Moonlight: desempenho total."},
@@ -77,6 +77,7 @@ def sanitize(cfg):
     for pid, p in cfg["profiles"].items():
         d = PROFILES.get(pid, {})
         if p.get("ppd") not in ("power-saver", "balanced", "performance"): p["ppd"] = d.get("ppd", "balanced")
+        if p.get("duty") is not None: p["duty"] = _num(p["duty"], d.get("duty", 1.0), 0.05, 1.0)
         if p.get("max_perf") is not None: p["max_perf"] = int(_num(p["max_perf"], 100, 20, 100))
         if p.get("gpu") not in (None, "low", "auto"): p["gpu"] = None
         if not (p.get("turbo") is None or isinstance(p.get("turbo"), bool)): p["turbo"] = None

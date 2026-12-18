@@ -1,5 +1,8 @@
 """Aplicacao de perfis: perfil de energia (usuario), quota de CPU de jogo (usuario) e ajustes de root via sudo (away-tune)."""
 import os, subprocess, time
+from aaway.limiter import Limiter
+
+CGROOT = os.environ.get("AWAY_CGROOT", "/sys/fs/cgroup")
 
 TUNE = "/usr/local/lib/adaptive-away/away-tune"
 
@@ -8,8 +11,9 @@ def sh(*a, timeout=15):
     except (OSError, subprocess.TimeoutExpired) as e: return subprocess.CompletedProcess(a, 1, "", str(e))
 
 class Actions:
-    def __init__(self, log=print, runner=sh, tune=TUNE):
+    def __init__(self, log=print, runner=sh, tune=TUNE, freeze_state=None):
         self.log, self.run, self.tune = log, runner, tune
+        self.limiter, self._cg = Limiter(log, freeze_state), {}
         self._root_ok, self._root_t, self._ppd_chk = False, 0.0, 0.0
         self.applied = {}        # ultimo valor aplicado por chave (evita repetir/spam)
         self.throttled = set()
@@ -52,6 +56,17 @@ class Actions:
             for u in list(self.throttled - set(units)): self.unthrottle(u)      # jogo que saiu deixa de ser limitado
             for u in units: self.throttle(u, p["cpu_quota"])
         else: self.unthrottle()
+        duty = p.get("duty")
+        if duty and 0 < duty < 1 and units: self.limiter.set([x for x in map(self.cgfreeze, units) if x], duty)
+        else: self.limiter.clear()
+
+    def cgfreeze(self, unit):
+        """Caminho do cgroup.freeze da unidade (cache); None se a unidade nao existe."""
+        if unit not in self._cg:
+            r = self.run("systemctl", "--user", "show", "-p", "ControlGroup", "--value", unit)
+            cg = r.stdout.strip() if r.returncode == 0 else ""
+            self._cg[unit] = f"{CGROOT}{cg}/cgroup.freeze" if cg.startswith("/") else None
+        return self._cg[unit]
 
     def throttle(self, unit, quota):
         if unit in self.throttled: return
@@ -64,6 +79,6 @@ class Actions:
 
     def restore(self, ppd):
         """Desfaz tudo: quota, ajustes de root e perfil de energia."""
-        self.unthrottle(); self.root("rollback")
+        self.limiter.clear(); self.unthrottle(); self.root("rollback")
         for k in ("turbo", "maxperf", "gpu"): self.applied.pop(k, None)
         self.applied.pop("ppd", None); self.ppd_set(ppd)

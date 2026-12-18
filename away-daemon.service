@@ -6,6 +6,7 @@ ExecStart=%h/adaptive-away/away-daemon
 Restart=on-failure
 KillSignal=SIGTERM
 TimeoutStopSec=20
+ExecStopPost=-%h/adaptive-away/away-ctl thaw
 
 [Install]
 WantedBy=default.target

@@ -82,6 +82,23 @@ try:
     check("busctl falhando nao bloqueia", d.inhibited() is False)
 finally: M.subprocess.run = real_run
 
+# ---- limitador de fps (cgroup.freeze falso: arquivos comuns)
+import time as _t
+from aaway.limiter import Limiter
+CG = tempfile.mkdtemp(); fa, fb = f"{CG}/a.freeze", f"{CG}/b.freeze"
+for f in (fa, fb): open(f, "w").write("0")
+seen = {"1": 0, "0": 0}; L = Limiter(lambda m: None, f"{CG}/state.json"); L.set([fa], 0.5)
+end = _t.time() + 0.6
+while _t.time() < end: seen[open(fa).read() or "0"] += 1; _t.sleep(0.004)
+check("limiter alterna congelar/descongelar", seen["1"] > 20 and seen["0"] > 20)
+check("estado em disco enquanto limita", os.path.exists(f"{CG}/state.json"))
+L.clear(); check("clear descongela e apaga o estado", open(fa).read() == "0" and not os.path.exists(f"{CG}/state.json"))
+open(fb, "w").write("1"); json.dump([fb], open(f"{CG}/state.json", "w")); L2 = Limiter(lambda m: None, f"{CG}/state.json"); L2.thaw_leftover()
+check("apos queda: thaw_leftover descongela o que ficou", open(fb).read() == "0")
+fa = f"{CG}/sumiu/a.freeze"; L3 = Limiter(lambda m: None); L3.set([fa, fb], 0.5); _t.sleep(0.4)
+check("cgroup que sumiu nao derruba nem trava o limitador", L3._t.is_alive() and fa not in L3.paths); L3.clear()
+check("duty fora da faixa e corrigido", C.sanitize(C._merge(C.DEFAULTS, {"profiles": {"game": {"duty": 99}}}))["profiles"]["game"]["duty"] == 1.0)
+
 # ---- Sampler com /proc estranho
 P = tempfile.mkdtemp(); os.makedirs(f"{P}/net")
 open(f"{P}/stat", "w").write("cpu  1 2 3 4 5 6 7 8\ncpu0 1 2\ncpu1 a b c d e f g h\ncpu2 10 0 10 100 0 0 0 0\n")

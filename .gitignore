@@ -3,3 +3,4 @@ away-watch
 away-game
 __pycache__/
 *.pyc
+adaptive-away-*.tar.gz

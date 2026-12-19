@@ -1,6 +1,7 @@
 #!/bin/bash
 # Substitui o ExecStart do systemd-suspend.service (drop-in): em vez de suspender o hardware, manda `enter` ao away-daemon
-# de cada usuario logado. Roda ~3 s depois da retomada do logind, para o KDE nao reacender a tela por cima do Away.
+# de cada usuario logado. Na hora: o logind avisa o 'sono' antes, o KWin desliga e religa a saida de video, e o monitor
+# perde o sinal; apagar ja (o daemon reapaga em ate 0,3 s se o KWin reacender) evita que a area de trabalho apareca por segundos.
 # O original continua em /usr/lib/systemd/system/systemd-suspend.service (intocado).
 RUN=${AWAY_USERRT:-/run/user}
 send() { python3 - "$RUN" <<'PY'
@@ -20,5 +21,5 @@ case "${1:-}" in
   send) send || nodaemon;;
   *) ls "$RUN"/*/away.sock >/dev/null 2>&1 || { nodaemon; exit 1; }     # unidade falha: o KDE/logind veem o erro em vez de "nada aconteceu"
      logger -t adaptive-away "suspender pedido: entrando em Away no lugar"
-     systemd-run -q --on-active=3s --timer-property=AccuracySec=100ms --unit=adaptive-away-enter-late "$0" send || send || nodaemon;;
+     send || nodaemon;;
 esac

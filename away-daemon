@@ -321,7 +321,7 @@ class Daemon:
             # logo apos entrar o tick e curto: um toque durante a folga (wake_grace) nao pode esperar 2 s para ser notado
             fast = self.mode == "away" and time.time() - self.enter_ts < self.cfg["wake_grace"] + 1
             sun_poll = self.mode == "away" and self.cfg["sunshine_wake"]      # em Away olha o Sunshine a cada 1 s
-            r, _, _ = select.select([self.sock], [], [], 0.3 if fast else 1 if sun_poll else 2 if self.mode == "away" else 4)
+            r, _, _ = select.select([self.sock], [], [], (0.1 if time.time() - self.enter_ts < 2 else 0.3) if fast else 1 if sun_poll else 2 if self.mode == "away" else 4)
             if r:
                 got = []
                 try:

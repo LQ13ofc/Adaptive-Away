@@ -3,7 +3,7 @@
 cd "$(dirname "$0")/.." || exit 1
 T=$(mktemp -d); trap 'rm -rf $T' EXIT; fail=0; mkdir -p $T/bin $T/u/1000
 ok() { if eval "$2"; then echo "ok     $1"; else echo "FALHOU $1"; fail=1; fi; }
-printf '#!/bin/bash\necho "$@" >> %s/log\n' "$T" > $T/bin/logger; printf '#!/bin/bash\nshift; shift; shift; shift; shift; exec "$@"\n' > $T/bin/systemd-run; chmod +x $T/bin/*
+printf '#!/bin/bash\necho "$@" >> %s/log\n' "$T" > $T/bin/logger; chmod +x $T/bin/*
 export PATH=$T/bin:$PATH AWAY_USERRT=$T/u
 # 1) sem daemon: falha e registra o erro (nada de "silencio")
 ./away-suspend; rc=$?; ok "sem away-daemon: unidade falha (rc=$rc)" '[ $rc != 0 ]'; ok "sem away-daemon: erro registrado" 'grep -q "nenhum away-daemon" $T/log'

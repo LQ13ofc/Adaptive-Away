@@ -2,7 +2,7 @@
 
 ## 1.2.0 (não lançado)
 - RGB apagado no Away pelo OpenRGB (`rgb_profile`: perfil carregado ao sair).
-- Botão Suspender: o Away entra em 3 s, e não 10 s (o timer do `systemd-run` tinha precisão de 1 min). Nesse intervalo o KDE apagava e reacendia a tela.
+- Botão Suspender: o Away entra na hora, e não 10 s depois. O logind avisa o "sono" e o KWin desliga e religa o vídeo; antes a área de trabalho reaparecia por segundos até o Away apagar.
 
 ## 1.1.0 (2026-12-19)
 **Removido**

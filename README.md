@@ -66,6 +66,9 @@ Regra simples: em Away, uma conexão nova do Moonlight (portas 47984/47989 do Su
 ## Jogo aberto com a tela apagada (sem stream)
 Roda devagar de propósito, só em Away e nunca durante stream. Quatro freios somados: perfil `power-saver`, turbo desligado, GPU em `low` e limite de CPU. Para um teto de fps de verdade, o perfil `game` também congela e descongela o jogo em ciclos de 100 ms (`duty` 0,35 = roda 35% do tempo, então o fps cai para cerca de 35% do que sobrar). Mede-se no `glxgears` sem vsync: 22 mil fps sem Away, 2,7 mil só com os freios, 950 com o ciclo. Ajuste `duty` do perfil `game` em `config.json` (1.0 desliga o congelamento). Tudo é descongelado ao sair, ao parar o serviço (`ExecStopPost`) e na partida seguinte após uma queda.
 
+## Pesquisa de economia (11 agentes, conclusões)
+Já aplicado: SATA DIPM, runtime PM (exceto USB/rede/GPU/áudio), `dirty_writeback`/`dirty_expire`/`stat_interval` maiores, ASPM opcional (`away-tune aspm`), perfil de energia + sem turbo, limite de GPU em jogo. Descartado de propósito: Wi-Fi power save (latência de SSH/stream, ganho ~0,3 W), runtime PM em USB/teclado, `max_cstate` (deep C-states já ativos e é o que mais economiza), pausar `kwin`/`plasmashell`/Sunshine. Sem ganho comprovado no seu hardware: trocar cgroup.freeze por limite de fps do jogo (gamescope) — fica como ideia. Maior alavanca restante é a BIOS (ErP Ready, Package C State Limit, ASPM) e medir com tomada inteligente; sem medidor, todo número de watts é estimativa.
+
 ## Consumo (`away power [segundos]`)
 Mede a CPU e a RAM pelo RAPL (exato) e a GPU pelo sensor da placa; o resto do PC (placa, SSDs, ventoinhas) e a eficiência da fonte vêm de `power_model` no `config.json` (valores estimados, não medidos). Neste PC, parado: normal CPU 7,4 W, Away 4,0 W (RAM 1,6 W e GPU 5 W iguais). Estimativa da tomada: cerca de 47 W normal contra 43 W em Away. O ganho real fica na CPU, e o total só é preciso com um medidor de tomada.
 

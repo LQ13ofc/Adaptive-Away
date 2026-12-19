@@ -36,6 +36,8 @@ apply)
   done
   # menos acordadas de disco: escrita atrasada de cache (reversivel via estado)
   set_val $PROC/vm/dirty_writeback_centisecs 1500
+  set_val $PROC/vm/dirty_expire_centisecs 6000     # agrupa escritas: risco = ate ~60 s de dados em queda de energia
+  set_val $PROC/vm/stat_interval 10                # contadores do kernel acordam a CPU 10x menos
   log "apply: $(wc -l < $ST) itens";;
 aspm)
   # separado: pode causar travamento da GPU sob carga. Estado proprio (nao interfere com apply).

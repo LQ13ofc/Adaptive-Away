@@ -8,7 +8,7 @@ mk $S/class/scsi_host/host0/link_power_management_policy max_performance; mk $S/
 for d in a b c; do mkdir -p $S/bus/pci/devices/0000:00:0$d; mk $S/bus/pci/devices/0000:00:0$d/power/control on; done
 mkdir -p $T/drv/ahci $T/drv/xhci_hcd; ln -s $T/drv/ahci $S/bus/pci/devices/0000:00:0a/driver; ln -s $T/drv/xhci_hcd $S/bus/pci/devices/0000:00:0b/driver   # c: sem driver
 mk $S/devices/system/cpu/intel_pstate/no_turbo 0; mk $S/devices/system/cpu/intel_pstate/max_perf_pct 100
-mk $P/kernel/nmi_watchdog 1; mk $P/vm/dirty_writeback_centisecs 500
+mk $P/kernel/nmi_watchdog 1; mk $P/vm/dirty_writeback_centisecs 500; mk $P/vm/dirty_expire_centisecs 3000; mk $P/vm/stat_interval 1
 # classe PCI: 'd' e uma placa de rede com driver autosuspendavel: nunca pode entrar em runtime PM
 mkdir -p $S/bus/pci/devices/0000:00:0d $T/drv/r8169; mk $S/bus/pci/devices/0000:00:0d/power/control on; ln -s $T/drv/r8169 $S/bus/pci/devices/0000:00:0d/driver
 mk $S/bus/pci/devices/0000:00:0d/class 0x020000; mk $S/bus/pci/devices/0000:00:0a/class 0x010601
@@ -19,7 +19,7 @@ mk $S/class/powercap/intel-rapl:0:1/name dram; mk $S/class/powercap/intel-rapl:0
 g() { cat "$1"; }
 ok "power: lista os dominios RAPL (somente leitura)" '[ "$(./away-tune power | wc -l)" = 2 ] && ./away-tune power | grep -q "^package-0 1000000 " && ./away-tune power | grep -q "^dram 500 "'
 ./away-tune apply >/dev/null
-ok "apply: SATA, PCI (ahci), nmi, dirty"  '[ "$(g $S/class/scsi_host/host0/link_power_management_policy)" = med_power_with_dipm ] && [ "$(g $S/bus/pci/devices/0000:00:0a/power/control)" = auto ] && [ "$(g $P/vm/dirty_writeback_centisecs)" = 1500 ]'
+ok "apply: SATA, PCI (ahci), nmi, dirty"  '[ "$(g $S/class/scsi_host/host0/link_power_management_policy)" = med_power_with_dipm ] && [ "$(g $S/bus/pci/devices/0000:00:0a/power/control)" = auto ] && [ "$(g $P/vm/dirty_writeback_centisecs)" = 1500 ] && [ "$(g $P/vm/dirty_expire_centisecs)" = 6000 ] && [ "$(g $P/vm/stat_interval)" = 10 ]'
 ok "apply: xhci_hcd e sem driver intocados" '[ "$(g $S/bus/pci/devices/0000:00:0b/power/control)" = on ] && [ "$(g $S/bus/pci/devices/0000:00:0c/power/control)" = on ]'
 n=$(wc -l < $R/adaptive-away.state); ./away-tune apply >/dev/null; ok "apply idempotente" '[ "$(wc -l < $R/adaptive-away.state)" = "$n" ]'
 ok "placa de rede (classe 0x02) intocada" '[ "$(g $S/bus/pci/devices/0000:00:0d/power/control)" = on ]'

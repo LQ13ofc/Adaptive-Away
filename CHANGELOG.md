@@ -7,6 +7,8 @@
 - Tela que apagava e acendia em loop depois de sair do Moonlight: o app aberto no celular consulta o PC a cada 2 s, e cada consulta acordava o Away. Agora só o app sendo aberto (consultas voltando depois de 10 s sem nenhuma) acende; saiu do stream, a tela apaga em 5 s mesmo com o app aberto.
 - O Sunshine (Flatpak, `...Sunshine.service`) não é mais tratado como jogo nem limitado a 1 núcleo no Away (`game_deny` sem diferenciar maiúsculas).
 
+- Jogo aberto pelo Sunshine ficava sem limite no Away (ou limitava o Sunshine inteiro): agora vai para uma unidade própria e é limitado sozinho. Jogo congelado numa amostra não tira mais o limite por um tick. Medido: 175 W normal → 40 W no Away com o jogo aberto.
+
 ## 1.1.0 (2026-12-19)
 **Removido**
 - Monitor virtual e o modo `disable-output`: a tela agora é só por DPMS. A chave `screen_off_method` é ignorada. Quem usou `stage-virtual on` na 1.0.0: `sudo ./away-root stage-virtual off` e reinicie (o `uninstall` também limpa).

@@ -13,7 +13,7 @@ def sh(*a, timeout=15):
 class Actions:
     def __init__(self, log=print, runner=sh, tune=TUNE, freeze_state=None):
         self.log, self.run, self.tune = log, runner, tune
-        self.limiter, self._cg = Limiter(log, freeze_state), {}
+        self.limiter, self._cg, self._adopted = Limiter(log, freeze_state), {}, set()
         self._root_ok, self._root_t, self._ppd_chk = False, 0.0, 0.0
         self.applied = {}        # ultimo valor aplicado por chave (evita repetir/spam)
         self.throttled = set()
@@ -54,6 +54,7 @@ class Actions:
         if p.get("turbo") is not None: self._root_once("turbo", "set-turbo", "1" if p["turbo"] else "0")
         if p.get("max_perf") is not None: self._root_once("maxperf", "set-maxperf", str(int(p["max_perf"])))
         if p.get("gpu") in ("low", "auto"): self._root_once("gpu", "gpu-low" if p["gpu"] == "low" else "gpu-auto")
+        units = [x for x in (self.adopt(u) for u in units) if x]
         if p.get("cpu_quota"):
             for u in list(self.throttled - set(units)): self.unthrottle(u)      # jogo que saiu deixa de ser limitado
             for u in units: self.throttle(u, p["cpu_quota"])
@@ -68,6 +69,18 @@ class Actions:
             # gamescopectl falhou (versao antiga, socket errado): esse jogo cai no congelamento, nunca fica sem limite
             self.limiter.set([x for x in (self.cgfreeze(u) for u in units if not gs[u] or gs[u] not in self.gs_limited) if x], duty)
         else: self.limiter.clear(); self.gs_clear(); self._gs = {}
+
+    def adopt(self, unit):
+        """'pid:N' (jogo dentro do cgroup do Sunshine) vira uma unidade so dele (away-game-N.scope): o limite pega o jogo, nao o Sunshine.
+        O systemd move o processo (com as threads); a unidade some sozinha quando o jogo fecha. Outras unidades passam direto."""
+        if not unit.startswith("pid:"): return unit
+        pid = unit[4:]; scope = f"away-game-{pid}.scope"
+        if pid not in self._adopted:
+            r = self.run("busctl", "--user", "call", "org.freedesktop.systemd1", "/org/freedesktop/systemd1", "org.freedesktop.systemd1.Manager",
+                         "StartTransientUnit", "ssa(sv)a(sa(sv))", scope, "fail", "2", "PIDs", "au", "1", pid, "Description", "s", "Adaptive Away: jogo", "0")
+            if r.returncode != 0: return None        # processo sumiu ou systemd recusou: tenta de novo no proximo tick
+            self._adopted.add(pid); self.log(f"jogo (pid {pid}) separado do cgroup do Sunshine em {scope}")
+        return scope
 
     def gamescope_display(self, unit):
         """Nome do socket do gamescope (GAMESCOPE_WAYLAND_DISPLAY) se algum processo da unidade roda dentro dele; '' se nao."""

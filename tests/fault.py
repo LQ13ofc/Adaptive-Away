@@ -209,4 +209,12 @@ try:
     check("22 busctl com timeout: input fisico ainda tira do Away", d.mode == "normal", d.mode)
 finally: M.subprocess.run = _rr
 
+# 23 jogo congelado parece parado numa amostra: perfil segue "game" pelo cooldown e o limite nao pode sair e voltar
+cleanup(); d = new(); heartbeat(); d.sunshine_clients = lambda: set(); d.pending = "enter"; d.tick()
+seen = []; d.act.apply_profile = lambda pid, p, units=(): seen.append((pid, list(units)))
+d.sampler.sample = lambda: {"cpu_avg": 10, "cpu_max": 30, "gpu": 40, "net_kib": 0, "disk_mib": 0}
+G = {"v": {"g.scope": 50.0}}; d.gpu.scan = lambda: (dict(G["v"]), {}); d.tick()
+G["v"] = {}; d.tick(); d.tick()
+check("23 jogo 'sumiu' numa amostra: perfil game segue com a mesma unidade limitada", seen[-1] == ("game", ["g.scope"]) and seen[-2] == ("game", ["g.scope"]), str(seen[-3:]))
+
 print("\nFALHAS:", fails if fails else "nenhuma"); sys.exit(1 if fails else 0)

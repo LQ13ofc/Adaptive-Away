@@ -65,7 +65,7 @@ class Daemon:
         self.low_since, self.off_since, self.last_reoff = 0.0, 0.0, 0.0
         self.sun_seen, self.sun_wake, self.sun_last, self.sun_streamed, self.last_slack, self.sun_conn = set(), 0.0, 0.0, False, 0.0, 0.0
         self.resume, self.resume_until = set(), 0.0
-        self.sig, self.pending, self._gpu_seen = {}, "", False
+        self.sig, self.pending, self._gpu_seen, self._games = {}, "", False, []
         self._it, self._inh = 0.0, False
         for f in (F_SOCK, F_CMD):        # comando velho gravado com o daemon parado nao pode disparar ao subir
             try: os.remove(f)
@@ -307,7 +307,10 @@ class Daemon:
         if want != cur:
             self.profile = want; self.low_since = 0.0
             log(f"perfil: {self.cfg['profiles'][want]['name']} (cpu {sig['cpu_avg']}% max {sig['cpu_max']}% gpu {sig['gpu']}% rede {sig['net_kib']:.0f} KiB/s)")
-        self.act.apply_profile(want, self.cfg["profiles"][want], games)
+        # jogo congelado pelo limitador parece parado numa amostra: o perfil segue "game" pelo cooldown e o limite tem de seguir junto
+        if games: self._games = games
+        elif want != "game": self._games = []
+        self.act.apply_profile(want, self.cfg["profiles"][want], games or self._games)
 
     def stop(self, *_):
         try: self.act.limiter.clear(); self.leave("servico parou")

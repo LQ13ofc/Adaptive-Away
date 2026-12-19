@@ -77,6 +77,27 @@ check("ppd: troca externa detectada e reaplicada", cur["v"] == "power-saver")
 from aaway.signals import GpuClients
 check("game_deny sem diferenciar maiusculas: Sunshine (Flatpak) nao e jogo", GpuClients(["sunshine"]).deny.search("app-dev.lizardbyte.app.Sunshine.service") is not None)
 
+# ---- jogo aberto pelo Sunshine (no cgroup dele): so o processo do jogo conta, como pid:N; o Sunshine e outros excluidos nao
+P = f"{T}/proc"; os.makedirs(P, exist_ok=True)
+def fproc(pid, unit, comm, gfx_ns):
+    d = f"{P}/{pid}"; os.makedirs(f"{d}/fdinfo", exist_ok=True)
+    open(f"{d}/cgroup", "w").write(f"0::/user.slice/app.slice/{unit}\n"); open(f"{d}/comm", "w").write(comm + "\n")
+    open(f"{d}/fdinfo/5", "w").write(f"drm-driver:\tamdgpu\ndrm-client-id:\t{pid}\ndrm-engine-gfx:\t{gfx_ns} ns\n")
+SU = "app-dev.lizardbyte.app.Sunshine.service"
+fproc(501, SU, "longshot-game", 0); fproc(502, SU, "sunshine", 0); fproc(503, "app-firefox@x.service", "Isolated Web Co", 0); fproc(504, "away-game-9.scope", "game", 0)
+G = GpuClients(["sunshine", "firefox"], proc=P, uid=os.getuid()); G.scan(); G.t -= 1
+fproc(501, SU, "longshot-game", 5 * 10**8); fproc(502, SU, "sunshine", 5 * 10**8); fproc(503, "app-firefox@x.service", "Isolated Web Co", 5 * 10**8); fproc(504, "away-game-9.scope", "game", 5 * 10**8)
+gfx, _ = G.scan()
+check("jogo no cgroup do Sunshine vira pid:N; Sunshine e filhos de outro app excluido nao", set(gfx) == {"pid:501", "away-game-9.scope"})
+from aaway.actions import Actions as A2
+calls2 = []
+def fr(*a, timeout=15): calls2.append(a); return subprocess.CompletedProcess(a, 0, "", "")
+a2 = A2(runner=fr)
+check("adopt: pid:N vira away-game-N.scope (StartTransientUnit uma vez so)", a2.adopt("pid:501") == "away-game-501.scope" and a2.adopt("pid:501") == "away-game-501.scope" and sum(1 for c in calls2 if "StartTransientUnit" in c) == 1)
+check("adopt: unidade normal passa direto", a2.adopt("app-x.scope") == "app-x.scope")
+a3 = A2(runner=lambda *a, timeout=15: subprocess.CompletedProcess(a, 1, "", "nao"))
+check("adopt: systemd recusou -> None (tenta de novo depois)", a3.adopt("pid:7") is None)
+
 # ---- RGB no Away (OpenRGB): so com rgb_profile; apagar e acender em ordem
 d = M.Daemon(); calls = []; real_popen = M.subprocess.Popen
 class FakeP:

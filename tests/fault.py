@@ -192,9 +192,12 @@ d.tick(); check("20 nao retoma duas vezes", PCALLS == ["org.mpris.MediaPlayer2.b
 # 21 agrupamento de timers e ASPM: chamados ao entrar (conforme config), slack renovado a cada 120 s em Away
 cleanup(); json.dump({"aspm_in_away": True}, open(f"{T}/cfg.json", "w")); d = new(); heartbeat()
 RC = []; d.act.root = lambda *a: RC.append(a) or True; d.sunshine_clients = lambda: set()
-d.pending = "enter"; d.tick(); check("21 enter chama apply, slack e aspm", [a[0] for a in RC[:3]] == ["apply", "slack", "aspm"], str(RC))
+d.pending = "enter"; d.tick(); check("21 enter chama apply e aspm (folga nao: so no Repouso)", [a[0] for a in RC[:2]] == ["apply", "aspm"] and ("slack",) not in RC, str(RC))
+d.profile = "idle"; n = len(RC); d.tick(); check("21 Repouso: aplica a folga", ("slack",) in RC[n:])
 n = len(RC); d.tick(); check("21 sem renovar antes de 120 s", ("slack",) not in RC[n:])
-d.last_slack -= 121; d.tick(); check("21 renova o slack depois de 120 s", ("slack",) in RC[n:])
+d.last_slack -= 121; d.profile = "idle"; d.tick(); check("21 renova a folga depois de 120 s", ("slack",) in RC[n:])
+d.sig = None; d.profile = "transfer"; d.sampler.sample = lambda: {"cpu_avg": 5, "cpu_max": 20, "gpu": 0, "net_kib": 5000, "disk_mib": 0}
+n = len(RC); d.tick(); check("21 download (saiu do Repouso): folga removida na hora", ("slack-off",) in RC[n:], str(RC[n:]))
 json.dump({"timer_slack": False}, open(f"{T}/cfg.json", "w")); d.cfg = M.C.load(); d.pending = "leave"; d.tick(); RC.clear()
 d.pending = "enter"; d.tick(); check("21 timer_slack false: nao chama slack nem aspm", ("slack",) not in RC and ("aspm",) not in RC, str(RC))
 

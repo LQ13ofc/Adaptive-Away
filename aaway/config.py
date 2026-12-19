@@ -7,9 +7,10 @@ CFG_PATH = os.environ.get("AWAY_CFG") or os.path.join(CFG_DIR, "config.json")
 # Cada perfil: ppd (power-profiles-daemon), turbo (None = nao mexe), max_perf (% intel_pstate, None = nao mexe),
 # gpu ("auto"|"low"|None), cpu_quota (so jogo: limite de CPU da unidade, ex "100%"), duty (so jogo: fracao do tempo rodando)
 PROFILES = {
-    "idle":        {"name": "Repouso",   "ppd": "power-saver", "turbo": False, "max_perf": 50,  "gpu": "low",  "cpu_quota": None},
-    "transfer":    {"name": "Transferência", "ppd": "power-saver", "turbo": False, "max_perf": 60,  "gpu": "low",  "cpu_quota": None},
-    "light":       {"name": "Tarefas leves",            "ppd": "power-saver", "turbo": False, "max_perf": 70,  "gpu": "low",  "cpu_quota": None},
+    # sem teto de CPU fora do jogo: o processador sobe sob demanda e desce sozinho (EPP + C-states); teto/turbo off deixava downloads lentos
+    "idle":        {"name": "Repouso",   "ppd": "power-saver", "turbo": True,  "max_perf": 100, "gpu": "low",  "cpu_quota": None},
+    "transfer":    {"name": "Transferência", "ppd": "balanced", "turbo": True, "max_perf": 100, "gpu": "low",  "cpu_quota": None},
+    "light":       {"name": "Tarefas leves",            "ppd": "power-saver", "turbo": True,  "max_perf": 100, "gpu": "low",  "cpu_quota": None},
     "moderate":    {"name": "Trabalho moderado", "ppd": "balanced",    "turbo": True,  "max_perf": 100, "gpu": "auto", "cpu_quota": None},
     "heavy":       {"name": "Computação pesada", "ppd": "performance", "turbo": True,  "max_perf": 100, "gpu": "auto", "cpu_quota": None},
     "gpu_compute": {"name": "IA / GPU",  "ppd": "performance", "turbo": True,  "max_perf": 100, "gpu": "auto", "cpu_quota": None},

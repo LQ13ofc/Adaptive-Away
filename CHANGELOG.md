@@ -20,6 +20,8 @@
 
 - Bloqueios de tempo: mínimo de 5 s em Away e fora dele (pedidos guardados, não perdidos), freio de loop (4 entradas automáticas em 60 s), emergência ignora tudo.
 
+- Sem teto de CPU fora do jogo: Repouso, Transferência e Tarefas leves não travam mais a frequência nem desligam o turbo (o processador sobe sob demanda e desce sozinho); a folga de timers só vale no Repouso e sai na hora quando há download/atividade. Downloads não ficam mais lentos no Away.
+
 ## 1.1.0 (2026-12-19)
 **Removido**
 - Monitor virtual e o modo `disable-output`: a tela agora é só por DPMS. A chave `screen_off_method` é ignorada. Quem usou `stage-virtual on` na 1.0.0: `sudo ./away-root stage-virtual off` e reinicie (o `uninstall` também limpa).

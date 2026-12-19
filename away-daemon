@@ -65,6 +65,7 @@ class Daemon:
         self.low_since, self.off_since, self.last_reoff = 0.0, 0.0, 0.0
         self.sun_seen, self.sun_wake, self.sun_last, self.sun_streamed, self.last_slack, self.sun_conn = set(), 0.0, 0.0, False, 0.0, 0.0
         self.resume, self.resume_until = set(), 0.0
+        self._slacked = False
         self.left_ts, self._stuck, self._held, self._held_enter, self._trans, self._cool_until = 0.0, 0, "", False, [], 0.0
         self.sig, self.pending, self._gpu_seen, self._games, self._scan, self._scan_t, self._cl_t = {}, "", False, [], ({}, {}), 0.0, 0.0
         self._it, self._inh = 0.0, False
@@ -197,9 +198,8 @@ class Daemon:
         self.sun_wake = 0.0
         self.resume, self.resume_until = self.players_playing(), time.time() + 12
         if self.cfg["root_tweaks"]: self.act.root("apply")
-        if self.cfg["timer_slack"]: self.act.root("slack")
         if self.cfg["aspm_in_away"]: self.act.root("aspm")
-        self.last_slack = time.time()
+        self.last_slack, self._slacked = 0.0, False      # folga so no Repouso (o tick aplica)
         self.rgb(False)
         if by != "external":
             try:
@@ -318,8 +318,11 @@ class Daemon:
 
         # ---- em Away ----
         if self.resume: self.resume_players()
-        if self.cfg["timer_slack"] and time.time() - self.last_slack > 120:      # processos/threads novos tambem ganham a folga
-            self.last_slack = time.time(); self.act.root("slack")
+        # folga de timers so no Repouso: com download/trabalho ela atrasa os lacos de rede dos programas; sai assim que ha atividade
+        if self.cfg["timer_slack"] and self.profile == "idle" and time.time() - self.last_slack > 120:      # threads novas tambem ganham
+            self.last_slack, self._slacked = time.time(), True; self.act.root("slack")
+        elif self._slacked and self.profile != "idle":
+            self.last_slack, self._slacked = 0.0, False; self.act.root("slack-off")
         locked = self.locked_away()
         if self._held == "leave" and not locked: self._held = ""; self.leave("leave (guardado ate o minimo do Away)"); return
         phys_wake = self.cfg["wake_only_physical"] and self.helper_ok() and self.entered_by != "external"

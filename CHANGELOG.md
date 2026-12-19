@@ -4,7 +4,7 @@
 - RGB apagado no Away pelo OpenRGB (`rgb_profile`: perfil carregado ao sair).
 - Botão Suspender: o Away entra na hora, e não 10 s depois. O logind avisa o "sono" e o KWin desliga e religa o vídeo; antes a área de trabalho reaparecia por segundos até o Away apagar.
 
-- Tela que apagava e acendia em loop depois de sair do Moonlight: o app aberto no celular consulta o PC a cada 2 s, e cada consulta acordava o Away. Agora, com o app aberto, a tela fica acesa sem piscar; quando você sai do app, ela apaga em 15 s (`sunshine_idle`). `away enter` com o app aberto espera ele sair.
+- Tela que apagava e acendia em loop depois de sair do Moonlight: o app aberto no celular consulta o PC a cada 2 s, e cada consulta acordava o Away. Agora só o app sendo aberto (consultas voltando depois de 10 s sem nenhuma) acende; saiu do stream, a tela apaga em 5 s mesmo com o app aberto.
 - O Sunshine (Flatpak, `...Sunshine.service`) não é mais tratado como jogo nem limitado a 1 núcleo no Away (`game_deny` sem diferenciar maiúsculas).
 
 ## 1.1.0 (2026-12-19)

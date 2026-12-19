@@ -238,26 +238,25 @@ class Daemon:
         last_input = read_float(F_INPUT)
         # Moonlight aberto no celular = conexoes novas a cada ~2 s. A tela precisa ja estar acesa quando ele tocar em Jogar
         # (o Sunshine testa a captura na hora do /launch, antes de o daemon conseguir reagir); saiu do app = consultas param
-        new_conn = False
+        new_conn = app_opened = False
         if self.cfg["sunshine_wake"]:
             cl = self.sunshine_clients(); new_conn = bool(cl - self.sun_seen); self.sun_seen = cl
-            if new_conn: self.sun_conn = time.time()
+            if new_conn:
+                app_opened = time.time() - self.sun_conn > 10      # consultas recomecaram depois de uma pausa: o app acabou de ser aberto
+                self.sun_conn = time.time()
 
         if self.mode == "normal":
             if cmd == "enter":
                 if streaming:       # apagar a tela com alguem transmitindo faria acender e apagar em loop: entra quando o stream terminar
                     self.sun_wake = self.sun_last = time.time(); self.sun_streamed = True; log("stream ativo: o Away entra quando ele terminar"); return
-                if time.time() - self.sun_conn < 6:     # Moonlight aberto no celular: a proxima consulta acenderia a tela na hora
-                    self.sun_wake = self.sun_last = time.time(); self.sun_streamed = False; log("Moonlight aberto no celular: o Away entra quando ele sair do app"); return
                 self.enter("command"); return
             if self.sun_wake:       # acordamos por um cliente Moonlight: volta ao Away se ele nao chegou a transmitir e ninguem sentou
                 if streaming: self.sun_last, self.sun_streamed = time.time(), True
                 if last_input > self.sun_wake: self.sun_wake = 0.0             # alguem sentou: fica acesa
                 elif not streaming:
                     # stream comecou e terminou: apaga em sunshine_end s; stream nunca comecou (so consulta do app): espera sunshine_idle
-                    # e o Moonlight saiu da tela do celular (sem consultas): com ele aberto na lista, a tela fica acesa sem piscar
                     wait = self.cfg["sunshine_end"] if self.sun_streamed else self.cfg["sunshine_idle"]
-                    if time.time() - max(self.sun_wake, self.sun_last, self.sun_conn) > wait:
+                    if time.time() - max(self.sun_wake, self.sun_last) > wait:
                         self.sun_wake = 0.0; self.enter("sunshine ocioso" if not self.sun_streamed else "stream terminou"); return
             am = self.cfg["auto_enter_minutes"]
             if am > 0 and self.helper_ok() and last_input and time.time() - last_input > am * 60 and not streaming and not self.inhibited(): self.enter("auto"); return
@@ -280,7 +279,8 @@ class Daemon:
         else:
             if self.screen.any_on() and (self.entered_by == "external" or time.time() - self.enter_ts > self.cfg["wake_grace"]):
                 self.leave("monitor aceso"); return
-        if new_conn and not streaming:
+        # so o app sendo ABERTO acorda: com ele ja aberto quando o Away foi pedido, as consultas seguidas nao desfazem o pedido
+        if app_opened and not streaming:
             self.sun_wake = self.sun_last = time.time(); self.sun_streamed = False; self.leave("cliente Moonlight conectando (acende o monitor antes da captura)", light=True); return
         if streaming:       # o stream precisa do monitor fisico aceso (captura KMS)
             self.sun_wake = self.sun_last = time.time(); self.sun_streamed = True      # quando o stream acabar, volta ao Away (apaga a tela)

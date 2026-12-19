@@ -11,6 +11,8 @@ here = os.path.dirname(os.path.dirname(os.path.realpath(__file__))); sys.path.in
 ld = importlib.machinery.SourceFileLoader("awaydaemon", f"{here}/away-daemon"); spec = importlib.util.spec_from_loader("awaydaemon", ld)
 M = importlib.util.module_from_spec(spec); ld.exec_module(M)
 M.log = lambda m: LOG.append(m)
+PN = f"{T}/procnet"; os.makedirs(PN, exist_ok=True); M.PROCNET = PN      # hermetico: nunca le o /proc/net real (Sunshine de verdade)
+for _f in ("udp", "udp6", "tcp", "tcp6"): open(f"{PN}/{_f}", "w").write("  sl  local_address\n")
 LOG = []
 fails = []
 def check(name, cond, extra=""):
@@ -134,7 +136,6 @@ open(f"{T}/run/last-input", "w").write(f"{time.time() + 1:.3f}"); d.sun_wake -= 
 check("13 se alguem sentou (input fisico) nao volta ao Away", d.mode == "normal" and d.sun_wake == 0)
 
 # 14 parse de /proc/net (streaming e clientes) com linhas reais e estranhas
-PN = f"{T}/procnet"; os.makedirs(PN, exist_ok=True); M.PROCNET = PN
 H = "  sl  local_address rem_address   st tx_queue rx_queue tr tm->when retrnsmt   uid  timeout inode\n"
 def procnet(**files):
     for f in ("udp", "udp6", "tcp", "tcp6"): open(f"{PN}/{f}", "w").write(H + files.get(f, ""))
@@ -147,5 +148,13 @@ procnet(tcp="   0: 3832A8C0:BB75 9032A8C0:C81B 06 0:0 0:0 0 0 0 1\n   1: 3832A8C
         tcp6="   0: 00000000000000000000000001000000:BB75 00000000000000000000000001000000:1 01 0:0 0:0 0 0 0 1\n   1: 0000000000000000FFFF000038A8C0:BB70 0000000000000000FFFF000007A8C0:9C41 06 0:0 0:0 0 0 0 1\n")
 c = dd.sunshine_clients()
 check("14 clientes: LAN conta (TIME-WAIT e ESTAB); loopback v4/v6, LISTEN e outras portas nao", c == {"9032A8C0:C81B", "0732A8C0:9C40", "0000000000000000FFFF000007A8C0:9C41"}, str(c))
+
+# 15 monitor virtual ligado ao lado do fisico fora do Away: desliga em poucos segundos; sem fisico aceso nao mexe
+cleanup(); json.dump({"screen_off_method": "disable-output"}, open(f"{T}/cfg.json", "w")); d = new(); heartbeat()
+if len(KS["outs"]) < 2: KS["outs"].append({"name": "HDMI-A-2", "enabled": False, "currentModeId": "1", "pos": {"x": 0, "y": 0}, "size": {"width": 1920, "height": 1080}, "scale": 1, "priority": 2})
+KS["outs"][1]["enabled"] = True; open(f"{T}/drm/card1-HDMI-A-2/enabled", "w").write("enabled"); d.last_hide = 0; d.tick()
+check("15 virtual ligado com fisico aceso e desligado", open(f"{T}/drm/card1-HDMI-A-2/enabled").read() == "disabled", open(f"{T}/drm/card1-HDMI-A-2/enabled").read())
+open(f"{T}/drm/card1-DP-1/enabled", "w").write("disabled"); KS["outs"][0]["enabled"] = False; KS["outs"][1]["enabled"] = True; open(f"{T}/drm/card1-HDMI-A-2/enabled", "w").write("enabled"); d.last_hide = 0; d.tick()
+check("15 so o virtual aceso (fisico apagado): nao mexe", open(f"{T}/drm/card1-HDMI-A-2/enabled").read() == "enabled")
 
 print("\nFALHAS:", fails if fails else "nenhuma"); sys.exit(1 if fails else 0)

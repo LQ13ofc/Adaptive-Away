@@ -195,9 +195,10 @@ class Daemon:
 
         if self.mode == "normal":
             if cmd == "enter": self.enter("command"); return
-            if self.cfg["screen_off_method"] == "disable-output" and not self.screen.saved and time.time() - self.last_hide > 30:
-                self.last_hide = time.time()
-                if self.virtual_mode(): self.screen.hide_virtual(self.cfg["virtual_monitor"]["connector"])
+            if self.cfg["screen_off_method"] == "disable-output" and not self.screen.saved and time.time() - self.last_hide > 3:
+                # leitura barata do sysfs a cada tick; so chama o kscreen quando o virtual realmente esta ligado ao lado de um fisico aceso
+                self.last_hide = time.time(); vc = self.cfg["virtual_monitor"]["connector"]; cs = self.screen.connectors()
+                if any(c["name"] == vc and c["enabled"] == "enabled" for c in cs) and any(c["name"] != vc and c["enabled"] == "enabled" for c in cs): self.screen.hide_virtual(vc)
             if self.sun_wake:       # acordamos por um cliente Moonlight: volta ao Away se ele nao chegou a transmitir e ninguem sentou
                 if streaming or self.sunshine_clients(): self.sun_last = time.time()      # cliente ainda conectado (app aberto): nao volta ao Away apagando a tela embaixo dele
                 if last_input > self.sun_wake: self.sun_wake = 0.0

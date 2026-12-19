@@ -50,7 +50,7 @@ class Daemon:
         self.sampler, self.gpu = Sampler(), GpuClients(self.cfg["game_deny"])
         self.mode, self.profile, self.enter_ts, self.entered_by = "normal", None, 0.0, None
         self.low_since, self.off_since, self.last_reoff = 0.0, 0.0, 0.0
-        self.sun_seen, self.sun_wake, self.sun_last, self.last_hide = set(), 0.0, 0.0, 0.0
+        self.sun_seen, self.sun_wake, self.sun_last, self.last_hide, self.sun_streamed = set(), 0.0, 0.0, 0.0, False
         self.resume, self.resume_until = set(), 0.0
         self.sig, self.pending, self._vv, self._vt, self._gpu_seen = {}, "", False, 0.0, False
         self._it, self._inh = 0.0, False
@@ -200,10 +200,13 @@ class Daemon:
                 self.last_hide = time.time(); vc = self.cfg["virtual_monitor"]["connector"]; cs = self.screen.connectors()
                 if any(c["name"] == vc and c["enabled"] == "enabled" for c in cs) and any(c["name"] != vc and c["enabled"] == "enabled" for c in cs): self.screen.hide_virtual(vc)
             if self.sun_wake:       # acordamos por um cliente Moonlight: volta ao Away se ele nao chegou a transmitir e ninguem sentou
-                if streaming or self.sunshine_clients(): self.sun_last = time.time()      # cliente ainda conectado (app aberto): nao volta ao Away apagando a tela embaixo dele
-                if last_input > self.sun_wake: self.sun_wake = 0.0
-                elif time.time() - max(self.sun_wake, self.sun_last) > self.cfg["sunshine_idle"] and not streaming:
-                    self.sun_wake = 0.0; self.enter("sunshine ocioso"); return
+                if streaming: self.sun_last, self.sun_streamed = time.time(), True
+                if last_input > self.sun_wake: self.sun_wake = 0.0             # alguem sentou: fica acesa
+                elif not streaming:
+                    # stream comecou e terminou: apaga em sunshine_end s; stream nunca comecou (so consulta do app): espera sunshine_idle
+                    wait = self.cfg["sunshine_end"] if self.sun_streamed else self.cfg["sunshine_idle"]
+                    if time.time() - max(self.sun_wake, self.sun_last) > wait:
+                        self.sun_wake = 0.0; self.enter("sunshine ocioso" if not self.sun_streamed else "stream terminou"); return
             am = self.cfg["auto_enter_minutes"]
             if am > 0 and self.helper_ok() and last_input and time.time() - last_input > am * 60 and not streaming and not self.inhibited(): self.enter("auto"); return
             if self.screen.all_off() and not streaming:
@@ -224,9 +227,10 @@ class Daemon:
             if self.screen.any_on(ignore=self.cfg["virtual_monitor"]["connector"]) and (self.entered_by == "external" or time.time() - self.enter_ts > self.cfg["wake_grace"]):
                 self.leave("monitor aceso"); return
         if self.cfg["sunshine_wake"] and not virtual and not streaming and self.sunshine_clients() - self.sun_seen:
-            self.sun_wake = self.sun_last = time.time(); self.leave("cliente Moonlight conectando (acende o monitor antes da captura)", light=True); return
+            self.sun_wake = self.sun_last = time.time(); self.sun_streamed = False; self.leave("cliente Moonlight conectando (acende o monitor antes da captura)", light=True); return
         if streaming and not virtual:       # sem monitor virtual o stream precisa do monitor fisico aceso
-            self.leave("stream"); return
+            self.sun_wake = self.sun_last = time.time(); self.sun_streamed = True      # quando o stream acabar, volta ao Away (apaga a tela)
+            self.leave("stream", light=True); return
 
         self.sig = self.sampler.sample(); sig = self.sig
         # varrer fdinfo de todos os processos custa ~10 ms: pula se a GPU esta parada e nada de GPU foi visto no tick anterior

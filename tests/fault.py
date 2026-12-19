@@ -12,6 +12,7 @@ ld = importlib.machinery.SourceFileLoader("awaydaemon", f"{here}/away-daemon"); 
 M = importlib.util.module_from_spec(spec); ld.exec_module(M)
 M.log = lambda m: LOG.append(m)
 PN = f"{T}/procnet"; os.makedirs(PN, exist_ok=True); M.PROCNET = PN      # hermetico: nunca le o /proc/net real (Sunshine de verdade)
+H = "  sl  local_address rem_address   st tx_queue rx_queue tr tm->when retrnsmt   uid  timeout inode\n"
 for _f in ("udp", "udp6", "tcp", "tcp6"): open(f"{PN}/{_f}", "w").write("  sl  local_address\n")
 LOG = []
 fails = []
@@ -129,14 +130,18 @@ d.pending = "enter"; d.tick(); check("13 conexao ja existente ao entrar nao acor
 CL["v"] = {"10.0.0.2:40000", "10.0.0.2:40001"}; d.tick()
 check("13 conexao nova do MESMO cliente (porta nova) acorda e acende o monitor", d.mode == "normal" and d.sun_wake > 0 and phys_dpms() == "On", f"mode={d.mode}")
 d.tick(); check("13 logo depois continua acordado", d.mode == "normal")
-d.sun_wake -= 11; d.sun_last -= 11; d.tick(); check("13 cliente ainda conectado: nao volta ao Away", d.mode == "normal")
-CL["v"] = set(); d.sun_wake -= 11; d.sun_last -= 11; d.tick(); check("13 sem stream, sem cliente e sem input apos sunshine_idle: volta ao Away", d.mode == "away" and d.sun_wake == 0)
-CL["v"] = {"10.0.0.2:40009"}; d.enter_ts -= 20; d.tick(); check("13 novo cliente acorda de novo", d.mode == "normal")
+d.sun_wake -= 5; d.sun_last -= 5; d.tick(); check("13 cliente so consultando (sem stream) dentro de sunshine_idle: segue acordado", d.mode == "normal")
+d.sun_wake -= 70; d.sun_last -= 70; d.tick(); check("13 sem stream apos sunshine_idle: volta ao Away", d.mode == "away" and d.sun_wake == 0)
+CL["v"] = {"10.0.0.2:40007"}; d.enter_ts -= 20; d.tick(); check("13 nova conexao acorda", d.mode == "normal" and d.sun_wake > 0)
+open(f"{PN}/udp", "w").write(H + "   1: 00000000:BB7E 00000000:0000 07 0:0 0:0 0 1000 0 1\n"); d.tick(); check("13 stream comecou: segue acordado", d.mode == "normal" and d.sun_streamed)
+d.sun_wake -= 100; d.sun_last -= 100; d.tick(); check("13 stream em andamento nunca volta ao Away (mesmo apos 100 s)", d.mode == "normal")
+open(f"{PN}/udp", "w").write(H); d.tick(); check("13 stream acabou: ainda dentro de sunshine_end", d.mode == "normal")
+d.sun_wake -= 6; d.sun_last -= 6; d.tick(); check("13 stream acabou ha mais de 5 s: apaga a tela (Away)", d.mode == "away" and d.entered_by == "stream terminou", f"{d.mode} {d.entered_by}")
+d.enter_ts -= 20; CL["v"] = {"10.0.0.2:40099"}; d.tick(); check("13 novo cliente acorda de novo", d.mode == "normal")
 open(f"{T}/run/last-input", "w").write(f"{time.time() + 1:.3f}"); d.sun_wake -= 11; d.tick()
 check("13 se alguem sentou (input fisico) nao volta ao Away", d.mode == "normal" and d.sun_wake == 0)
 
 # 14 parse de /proc/net (streaming e clientes) com linhas reais e estranhas
-H = "  sl  local_address rem_address   st tx_queue rx_queue tr tm->when retrnsmt   uid  timeout inode\n"
 def procnet(**files):
     for f in ("udp", "udp6", "tcp", "tcp6"): open(f"{PN}/{f}", "w").write(H + files.get(f, ""))
 dd = M.Daemon.__new__(M.Daemon)
@@ -156,5 +161,13 @@ KS["outs"][1]["enabled"] = True; open(f"{T}/drm/card1-HDMI-A-2/enabled", "w").wr
 check("15 virtual ligado com fisico aceso e desligado", open(f"{T}/drm/card1-HDMI-A-2/enabled").read() == "disabled", open(f"{T}/drm/card1-HDMI-A-2/enabled").read())
 open(f"{T}/drm/card1-DP-1/enabled", "w").write("disabled"); KS["outs"][0]["enabled"] = False; KS["outs"][1]["enabled"] = True; open(f"{T}/drm/card1-HDMI-A-2/enabled", "w").write("enabled"); d.last_hide = 0; d.tick()
 check("15 so o virtual aceso (fisico apagado): nao mexe", open(f"{T}/drm/card1-HDMI-A-2/enabled").read() == "enabled")
+
+# 16 Away ja ativo e um stream aparece (sem passar pela conexao): sai do Away e, ao terminar, volta
+cleanup(); os.path.exists(f"{T}/run/last-input") and os.remove(f"{T}/run/last-input"); json.dump({"screen_off_method": "dpms"}, open(f"{T}/cfg.json", "w")); d = new(); heartbeat()
+d.sunshine_clients = lambda: set(); d.pending = "enter"; d.tick()
+open(f"{PN}/udp", "w").write(H + "   1: 00000000:BB7F 00000000:0000 07 0:0 0:0 0 1000 0 1\n"); d.tick()
+check("16 stream em Away: sai do Away e acende", d.mode == "normal" and phys_dpms() == "On" and d.sun_streamed)
+open(f"{PN}/udp", "w").write(H); d.sun_wake -= 6; d.sun_last -= 6; d.tick()
+check("16 stream acabou: apaga a tela de novo", d.mode == "away" and phys_dpms() == "Off", f"{d.mode} {phys_dpms()}")
 
 print("\nFALHAS:", fails if fails else "nenhuma"); sys.exit(1 if fails else 0)

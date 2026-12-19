@@ -39,7 +39,8 @@ DEFAULTS = {
     "wake_only_physical": True,      # sai do Away so por teclado/mouse/controle fisico (precisa do helper)
     "wake_grace": 10.0,              # s ignorados logo apos entrar (o clique em Suspender e a mao no mouse nao podem acordar)
     "sunshine_wake": True,           # Away: cliente Moonlight conectando acende o monitor ANTES do Sunshine testar a captura
-    "sunshine_idle": 60.0,           # s sem stream nem input depois desse acordar para voltar ao Away
+    "sunshine_idle": 60.0,           # s esperando o stream comecar depois de acender a tela; sem stream, volta ao Away
+    "sunshine_end": 5.0,             # s depois que o stream termina para apagar a tela (volta ao Away)
     "respect_inhibitions": True,     # auto-entrada espera apps que inibem a ociosidade (video tocando, etc.)
     "inhibit_ignore": ["claude"],    # apps (regex no caminho/motivo) cuja inibicao e ignorada
     "power_model": {"other_w": 26.0, "psu_efficiency": 0.85},   # estimativa de tomada: resto do PC (placa, SSDs, ventoinhas, USB) e eficiencia da fonte
@@ -94,7 +95,7 @@ def sanitize(cfg):
         if not (p.get("turbo") is None or isinstance(p.get("turbo"), bool)): p["turbo"] = None
         if p.get("cpu_quota") and not re.fullmatch(r"\d{1,4}%", str(p["cpu_quota"])): p["cpu_quota"] = "100%"
     D = DEFAULTS
-    for k, lo, hi in (("auto_enter_minutes", 0, 1440), ("enter_delay", 1, 3600), ("cooldown", 1, 3600), ("wake_grace", 0, 30), ("sunshine_idle", 10, 3600)):
+    for k, lo, hi in (("auto_enter_minutes", 0, 1440), ("enter_delay", 1, 3600), ("cooldown", 1, 3600), ("wake_grace", 0, 30), ("sunshine_idle", 10, 3600), ("sunshine_end", 1, 600)):
         cfg[k] = _num(cfg.get(k), D[k], lo, hi)
     for k, dv in D["thresholds"].items():
         cpu = k.endswith(("_core", "_avg")); cfg["thresholds"][k] = _num(cfg["thresholds"].get(k), dv, 1 if cpu or k.endswith("_gpu") else 0, 100 if cpu or k.endswith("_gpu") else 1e7)

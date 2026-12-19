@@ -30,6 +30,12 @@ Away antes → depois: interrupções/s 686 → 535; trocas de contexto/s 480 �
 | 11 | YouTube/MPRIS ao vivo | **seu**: testar com vídeo tocando |
 | 12 | Jogo real sob o limitador | **seu**: abrir um jogo e `away enter` |
 
+## Achado 2026-12-18: o processador nunca entra em economia de pacote
+turbostat (root), 20 s cada: **Pkg%pc2 a Pk%pc10 = 0,00% em normal e em Away**. Os núcleos chegam a C10, mas o pacote (cache, controlador de memória, PCIe, chipset) fica sempre acordado. Todos os links PCIe estão com ASPM L1 ligado em Away (lspci), então o bloqueio quase certamente é a BIOS (limite de C-state de pacote em C0/C1).
+Na BIOS (ASUS Z390-F, Advanced > CPU Configuration > CPU Power Management Control): Intel C-States = Enabled, Enhanced C-states = Enabled, CPU C6/C7 report = Enabled, **Package C State Limit = C10** (ou C8), e ASPM nativo (PCH/DMI/PEG). Medir de novo com `sudo turbostat --quiet --Summary --show Pkg%pc2,Pkg%pc6,Pkg%pc8,Pk%pc10,PkgWatt --interval 20 --num_iterations 1`. Ganho esperado: o maior que sobra (estimativa 3-8 W na tomada; não medido). Se o pacote continuar em 0%, próximo suspeito: a placa de rede I219-V com cabo desligado (desativar a LAN onboard na BIOS se não usa cabo).
+
+Outros que sobram: LEDs RGB da placa (Aura) e do water cooler H115i apagados no Away (openrgb, `cachyos-extra-v3`; ~1-3 W), ventoinhas/bomba do H115i em modo silencioso no Away (liquidctl, fora dos repositórios), runtime PM de SSD e portas SATA (feito agora).
+
 ## Prioridade 1: maior ganho, baixo risco
 1. **Coalescer timers em Away (ideia do Mac: timer coalescing).** No Away, `away-tune slack on` grava `timerslack_ns` = 50 ms nas threads de processos do usuário (inclusive Sunshine), e `slack off` restaura o valor anterior (fica salvo no estado em /run). Corta as 100 acordadas/s do Sunshine para ~20/s sem pará-lo. Precisa de root (`CAP_SYS_NICE`; confirmado: sem root dá "Operação não permitida"). Validar: acordadas antes/depois, e conexão do Moonlight continua < 1 s. Risco: timers atrasam até 50 ms (só em Away; o stream sai do Away).
 2. **BIOS (feito por você, não por software):** ErP Ready, Package C State Limit = C10/Auto, ASPM nativo (PCH/DMI). Medir antes/depois.

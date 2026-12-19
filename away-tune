@@ -34,6 +34,8 @@ apply)
     echo "$drv" | grep -qE "^($KEEP)$" && continue
     [ "$(cat $d/power/control 2>/dev/null)" = on ] && set_val $d/power/control auto
   done
+  # SSD SATA e portas ata sem uso dormem (runtime PM); voltam sozinhos no primeiro acesso
+  for f in $SYS/block/sd*/device/power/control $SYS/bus/pci/devices/*/ata*/power/control; do [ -f "$f" ] && [ "$(cat $f)" = on ] && set_val $f auto; done
   # menos acordadas de disco: escrita atrasada de cache (reversivel via estado)
   set_val $PROC/vm/dirty_writeback_centisecs 1500
   set_val $PROC/vm/dirty_expire_centisecs 6000     # agrupa escritas: risco = ate ~60 s de dados em queda de energia

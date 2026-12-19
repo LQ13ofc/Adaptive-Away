@@ -46,6 +46,9 @@ rm -rf $S/devices/system/cpu/intel_pstate; mk $S/devices/system/cpu/cpufreq/boos
 ok "boost generico desligado" '[ "$(g $S/devices/system/cpu/cpufreq/boost)" = 0 ]'; ./away-tune rollback >/dev/null 2>&1
 ok "boost restaurado" '[ "$(g $S/devices/system/cpu/cpufreq/boost)" = 1 ]'
 ./away-tune set-maxperf 50 >/dev/null 2>&1; ok "sem intel_pstate: maxperf ignorado sem erro" '[ $? = 0 ]'
+mk $S/block/sda/device/power/control on; mk $S/bus/pci/devices/0000:00:17.0/ata1/power/control on; ./away-tune apply >/dev/null
+ok "apply: runtime PM do SSD e da porta SATA" '[ "$(g $S/block/sda/device/power/control)" = auto ] && [ "$(g $S/bus/pci/devices/0000:00:17.0/ata1/power/control)" = auto ]'
+./away-tune rollback >/dev/null 2>&1; ok "rollback: SSD e porta SATA voltam a on" '[ "$(g $S/block/sda/device/power/control)" = on ] && [ "$(g $S/bus/pci/devices/0000:00:17.0/ata1/power/control)" = on ]'
 # agrupamento de timers: threads de processo de usuario ganham 50 ms; rollback devolve; PID reusado nao e tocado
 for x in 100 101 102; do mk $F/$x/stat "$x (a b) S 1 1 1 0 -1 0 0 0 0 0 0 0 0 0 20 0 1 0 5$x 0"; mk $F/$x/timerslack_ns 50000; done
 mkdir -p $F/100/task/100 $F/100/task/101 $F/102/task/102; mk $F/102/timerslack_ns 7

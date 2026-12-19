@@ -51,8 +51,10 @@ class Sampler:
         self.t, self.cpu, self.net, self.disk = now, cpu, net, disk
         return s
 
-# unidades que lancam jogos dentro do proprio cgroup (o app "Desktop"/prep do Sunshine): o processo do jogo conta sozinho, como "pid:N"
-HOST = re.compile(r"sunshine", re.I)
+# unidades que lancam jogos dentro do proprio cgroup (Sunshine, Steam): o processo do jogo conta sozinho, como "pid:N";
+# os processos do proprio cliente (nome exato) nunca, senao congelar o "jogo" congelaria o Sunshine ou os downloads da Steam
+HOST = re.compile(r"sunshine|steam", re.I)
+HOST_SELF = {"sunshine", "steam", "steamwebhelper"}
 
 class GpuClients:
     """Uso da GPU AMD por unidade systemd (fdinfo drm-engine-gfx / compute). Estado entre chamadas."""
@@ -67,10 +69,10 @@ class GpuClients:
                 if os.stat(f"{self.proc}/{pid}").st_uid != self.uid: continue
                 unit = _read(f"{self.proc}/{pid}/cgroup").strip().split("/")[-1]
                 if not unit.startswith(("app-", "away-game-")): continue      # away-game-N.scope: jogo ja separado do Sunshine
-                if self.deny.search(unit):
-                    # jogo aberto pelo Sunshine roda no cgroup dele: so o processo do jogo, nunca o Sunshine
-                    if not HOST.search(unit) or self.deny.search(_read(f"{self.proc}/{pid}/comm").strip()): continue
+                if HOST.search(unit):
+                    if _read(f"{self.proc}/{pid}/comm").strip().lower() in HOST_SELF: continue
                     unit = f"pid:{pid}"
+                elif self.deny.search(unit): continue
                 seen = set()
                 for fd in os.listdir(f"{self.proc}/{pid}/fdinfo"):
                     t = _read(f"{self.proc}/{pid}/fdinfo/{fd}")

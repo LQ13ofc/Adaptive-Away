@@ -65,7 +65,7 @@ class Daemon:
         self.low_since, self.off_since, self.last_reoff = 0.0, 0.0, 0.0
         self.sun_seen, self.sun_wake, self.sun_last, self.sun_streamed, self.last_slack, self.sun_conn = set(), 0.0, 0.0, False, 0.0, 0.0
         self.resume, self.resume_until = set(), 0.0
-        self.sig, self.pending, self._gpu_seen, self._games = {}, "", False, []
+        self.sig, self.pending, self._gpu_seen, self._games, self._scan, self._scan_t, self._cl_t = {}, "", False, [], ({}, {}), 0.0, 0.0
         self._it, self._inh = 0.0, False
         for f in (F_SOCK, F_CMD):        # comando velho gravado com o daemon parado nao pode disparar ao subir
             try: os.remove(f)
@@ -239,8 +239,8 @@ class Daemon:
         # Moonlight aberto no celular = conexoes novas a cada ~2 s. A tela precisa ja estar acesa quando ele tocar em Jogar
         # (o Sunshine testa a captura na hora do /launch, antes de o daemon conseguir reagir); saiu do app = consultas param
         new_conn = app_opened = False
-        if self.cfg["sunshine_wake"]:
-            cl = self.sunshine_clients(); new_conn = bool(cl - self.sun_seen); self.sun_seen = cl
+        if self.cfg["sunshine_wake"] and time.time() - self._cl_t >= 3:       # ler /proc/net/tcp custa ~6 ms de kernel; as conexoes ficam ~60 s
+            self._cl_t = time.time(); cl = self.sunshine_clients(); new_conn = bool(cl - self.sun_seen); self.sun_seen = cl
             if new_conn:
                 app_opened = time.time() - self.sun_conn > 10      # consultas recomecaram depois de uma pausa: o app acabou de ser aberto
                 self.sun_conn = time.time()
@@ -288,7 +288,9 @@ class Daemon:
 
         self.sig = self.sampler.sample(); sig = self.sig
         # varrer fdinfo de todos os processos custa ~10 ms: pula se a GPU esta parada e nada de GPU foi visto no tick anterior
-        gfx, comp = ({}, {}) if sig.get("gpu", 0) < 2 and not self._gpu_seen else self.gpu.scan()
+        if sig.get("gpu", 0) < 2 and not self._gpu_seen: gfx, comp = {}, {}
+        elif self.mode == "away" and self._gpu_seen and time.time() - self._scan_t < 5: gfx, comp = self._scan      # jogo ja conhecido: varre a cada 5 s
+        else: gfx, comp = self._scan = self.gpu.scan(); self._scan_t = time.time()
         t = self.cfg["thresholds"]
         games = [u for u, b in gfx.items() if b >= t["game_gpu"]]
         compute = [u for u, b in comp.items() if b >= t["compute_gpu"] and gfx.get(u, 0) < t["game_gpu"]]
@@ -333,7 +335,7 @@ class Daemon:
             # dorme ate o proximo tick OU ate chegar um comando no socket (zero acordadas enquanto nada acontece)
             # logo apos entrar o tick e curto: um toque durante a folga (wake_grace) nao pode esperar 2 s para ser notado
             fast = self.mode == "away" and time.time() - self.enter_ts < self.cfg["wake_grace"] + 1
-            sun_poll = (self.mode == "away" or self.sun_wake) and self.cfg["sunshine_wake"]      # em Away (e acordado pelo Moonlight) olha o Sunshine a cada 1 s
+            sun_poll = self.sun_wake and self.cfg["sunshine_wake"]      # acordado pelo Moonlight: olha o fim do stream a cada 1 s
             r, _, _ = select.select([self.sock], [], [], (0.1 if time.time() - self.enter_ts < 2 else 0.3) if fast else 1 if sun_poll else 2 if self.mode == "away" else 4)
             if r:
                 got = []

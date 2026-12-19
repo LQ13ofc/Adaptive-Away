@@ -93,7 +93,7 @@ LOGF = lambda *ls: open(M.SUNLOG, "w").write("".join(f"[2026-12-18 21:00:0{i}.00
 cleanup(); os.path.exists(f"{T}/run/last-input") and os.remove(f"{T}/run/last-input"); CL = {"v": set()}; d.sunshine_clients = lambda: set(CL["v"]); open(f"{PN}/udp", "w").write(H)
 SH = lambda s: [setattr(d, k, getattr(d, k) - s) for k in ("sun_conn", "sun_wake", "sun_last")]
 POLL = iter(range(100, 999))
-def poll(): CL["v"] = {f"10.0.0.2:{next(POLL)}"}
+def poll(): CL["v"] = {f"10.0.0.2:{next(POLL)}"}; d._cl_t = 0
 json.dump({"sunshine_idle": 60}, open(f"{T}/cfg.json", "w")); d = new(); heartbeat(); d.sunshine_clients = lambda: set(CL["v"])
 d.pending = "enter"; d.tick(); d.tick(); check("13 sem Moonlight: away enter entra e fica", d.mode == "away", d.mode)
 poll(); d.enter_ts -= 20; d.tick(); check("13 app aberto (primeira consulta): acende a tela", d.mode == "normal" and d.sun_wake > 0 and phys_dpms() == "On", d.mode)

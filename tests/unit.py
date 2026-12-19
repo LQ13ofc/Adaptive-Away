@@ -84,11 +84,14 @@ def fproc(pid, unit, comm, gfx_ns):
     open(f"{d}/cgroup", "w").write(f"0::/user.slice/app.slice/{unit}\n"); open(f"{d}/comm", "w").write(comm + "\n")
     open(f"{d}/fdinfo/5", "w").write(f"drm-driver:\tamdgpu\ndrm-client-id:\t{pid}\ndrm-engine-gfx:\t{gfx_ns} ns\n")
 SU = "app-dev.lizardbyte.app.Sunshine.service"
+ST = "app-steam@autostart.service"
 fproc(501, SU, "longshot-game", 0); fproc(502, SU, "sunshine", 0); fproc(503, "app-firefox@x.service", "Isolated Web Co", 0); fproc(504, "away-game-9.scope", "game", 0)
+fproc(505, ST, "steamwebhelper", 0); fproc(506, ST, "SteamWorldDig.e", 0)
 G = GpuClients(["sunshine", "firefox"], proc=P, uid=os.getuid()); G.scan(); G.t -= 1
 fproc(501, SU, "longshot-game", 5 * 10**8); fproc(502, SU, "sunshine", 5 * 10**8); fproc(503, "app-firefox@x.service", "Isolated Web Co", 5 * 10**8); fproc(504, "away-game-9.scope", "game", 5 * 10**8)
+fproc(505, ST, "steamwebhelper", 5 * 10**8); fproc(506, ST, "SteamWorldDig.e", 5 * 10**8)
 gfx, _ = G.scan()
-check("jogo no cgroup do Sunshine vira pid:N; Sunshine e filhos de outro app excluido nao", set(gfx) == {"pid:501", "away-game-9.scope"})
+check("jogo no cgroup do Sunshine/Steam vira pid:N; Sunshine, steamwebhelper e filhos de outro app excluido nao", set(gfx) == {"pid:501", "pid:506", "away-game-9.scope"})
 from aaway.actions import Actions as A2
 calls2 = []
 def fr(*a, timeout=15): calls2.append(a); return subprocess.CompletedProcess(a, 0, "", "")

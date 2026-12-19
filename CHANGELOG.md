@@ -9,6 +9,9 @@
 
 - Jogo aberto pelo Sunshine ficava sem limite no Away (ou limitava o Sunshine inteiro): agora vai para uma unidade própria e é limitado sozinho. Jogo congelado numa amostra não tira mais o limite por um tick. Medido: 175 W normal → 40 W no Away com o jogo aberto.
 
+- Jogos da Steam: a Steam também abre os jogos no próprio cgroup; só o processo do jogo é limitado, nunca o cliente (`steam`, `steamwebhelper`), e os downloads seguem no Away.
+- Daemon mais leve no Away com jogo: conexões do Moonlight lidas a cada 3 s, GPU a cada 5 s, tick de 2 s (2,2% → ~1% de um núcleo). Medido: limitar o jogo a 15% do tempo não economiza mais que 35% (40,0 vs 40,4 W); 5% gasta mais.
+
 ## 1.1.0 (2026-12-19)
 **Removido**
 - Monitor virtual e o modo `disable-output`: a tela agora é só por DPMS. A chave `screen_off_method` é ignorada. Quem usou `stage-virtual on` na 1.0.0: `sudo ./away-root stage-virtual off` e reinicie (o `uninstall` também limpa).

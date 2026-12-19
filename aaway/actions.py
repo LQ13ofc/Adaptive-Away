@@ -79,6 +79,7 @@ class Actions:
                     if kv.startswith(b"GAMESCOPE_WAYLAND_DISPLAY="): return kv.split(b"=", 1)[1].decode(errors="ignore")
             except OSError: pass
         return ""
+    # shortcut: ao sair manda 0 (livre); um limite proprio do usuario no gamescope se perde, gamescopectl nao informa o valor atual
     def gs_fps(self, display, fps):
         r = self.run("env", f"GAMESCOPE_WAYLAND_DISPLAY={display}", "gamescopectl", "debug_set_fps_limit", str(fps))
         if r.returncode == 0:

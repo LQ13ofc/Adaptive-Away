@@ -43,6 +43,20 @@ away sunshine on                                      # integra o Sunshine; rein
 
 Configuração em `~/.config/adaptive-away/config.json` (recarrega sozinha). Campo inválido volta ao padrão; JSON quebrado é guardado em `config.json.bad`.
 
+| Chave | Padrão | O que faz |
+|---|---|---|
+| `screen_off_method` | `dpms` | `dpms` apaga o monitor; `disable-output` desativa a saída |
+| `wake_grace` | 10 | s após entrar em que input físico é ignorado (clique em Suspender) |
+| `auto_enter_minutes` | 0 | entra sozinho após N min sem input (0 = desligado) |
+| `enter_delay` | 20 | s de tela apagada por fora até entrar em Away |
+| `sunshine_wake` / `sunshine_idle` / `sunshine_end` | true / 60 / 5 | acende a tela para o Moonlight; volta ao Away se não transmitir / após o stream acabar |
+| `timer_slack` | true | timers dos seus programas com folga de 50 ms no Away (menos acordadas) |
+| `aspm_in_away` | false | PCIe ASPM `powersave` no Away (~1-3 W; teste antes: em algumas placas trava a GPU) |
+| `root_tweaks` | true | SATA, runtime PM, áudio, escrita de disco agrupada no Away |
+| `power_meter_url` | "" | tomada inteligente para watts reais no `away power` (Tasmota `http://IP/cm?cmnd=Status%208`, Shelly `http://IP/rpc/Switch.GetStatus?id=0`) |
+| `power_model` | 26 W, 85% | estimativa do resto do PC e da fonte quando não há tomada |
+| `profiles` | 9 perfis | ajustes de cada perfil (o `game` tem `duty` 0,35 = ~15 fps) |
+
 ## Botão Suspender do KDE
 `stage-suspend away` troca só o que o systemd executa no `systemd-suspend.service` (drop-in; o arquivo original fica intocado): em vez de suspender o hardware ele chama o `away-suspend`, que entra em Away 3 s depois. O botão continua no menu e a troca vale na hora; `stage-suspend original` desfaz. Limite conhecido: o NetworkManager derruba o Wi-Fi uns 5 s quando o botão é clicado (ele reage ao aviso de sono do logind e não há opção para ignorar). Depois volta com o mesmo IP. Entrar por `away enter` ou apagando a tela não causa isso. Para não acordar com o próprio clique, o Away ignora input físico nos primeiros 10 s (`wake_grace`).
 
@@ -61,9 +75,10 @@ Configuração em `~/.config/adaptive-away/config.json` (recarrega sozinha). Cam
 | Input físico depois da pausa | fica acordado; não volta sozinho |
 
 ## Sunshine com a tela apagada
-Regra simples: em Away, uma conexão nova do Moonlight (portas 47984/47989 do Sunshine) **acende a tela** na hora (0,1 s medido); quando o stream termina (as portas UDP 47998-48000 do Sunshine fecham), a tela **apaga 5 s depois** (`sunshine_end`) e o PC volta ao Away. Se o cliente só consultou e não transmitiu, volta ao Away em 60 s (`sunshine_idle`). Se alguém sentou (input físico), a tela fica acesa. Por quê: o Sunshine testa a captura da tela no pedido de iniciar, **antes** de rodar o `away-stream`, e o app "Desktop" continua rodando depois que o cliente sai (o `undo` quase nunca roda); por isso o stream é detectado pela sessão real e não pela marca. O monitor virtual (`stage-virtual`) é opcional e não é recomendado: sem ele o fluxo acima basta.
+Log lido em `~/.config/sunshine/sunshine.log` ou, no Flatpak, `~/.var/app/dev.lizardbyte.app.Sunshine/config/sunshine/sunshine.log`. Regra simples: em Away, uma conexão nova do Moonlight (portas 47984/47989 do Sunshine) **acende a tela** na hora (0,1 s medido); quando o stream termina (as portas UDP 47998-48000 do Sunshine fecham), a tela **apaga 5 s depois** (`sunshine_end`) e o PC volta ao Away. Se o cliente só consultou e não transmitiu, volta ao Away em 60 s (`sunshine_idle`). Se alguém sentou (input físico), a tela fica acesa. Por quê: o Sunshine testa a captura da tela no pedido de iniciar, **antes** de rodar o `away-stream`, e o app "Desktop" continua rodando depois que o cliente sai (o `undo` quase nunca roda); por isso o stream é detectado pela sessão real e não pela marca. O monitor virtual (`stage-virtual`) é opcional e não é recomendado: sem ele o fluxo acima basta.
 
 ## Jogo aberto com a tela apagada (sem stream)
+Jogo dentro do gamescope: o limite vem do próprio gamescope (`gamescopectl debug_set_fps_limit`, 15 fps), sem congelamento. Limite: ao sair do Away o fps volta a livre (0); um limite seu no gamescope precisa ser refeito.
 Roda devagar de propósito, só em Away e nunca durante stream. Quatro freios somados: perfil `power-saver`, turbo desligado, GPU em `low` e limite de CPU. Para um teto de fps de verdade, o perfil `game` também congela e descongela o jogo em ciclos de 100 ms (`duty` 0,35 = roda 35% do tempo, então o fps cai para cerca de 35% do que sobrar). Mede-se no `glxgears` sem vsync: 22 mil fps sem Away, 2,7 mil só com os freios, 950 com o ciclo. Ajuste `duty` do perfil `game` em `config.json` (1.0 desliga o congelamento). Tudo é descongelado ao sair, ao parar o serviço (`ExecStopPost`) e na partida seguinte após uma queda.
 
 ## Pesquisa de economia (11 agentes, conclusões)

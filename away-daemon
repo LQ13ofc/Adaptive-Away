@@ -21,9 +21,10 @@ def lan_peer(h):
         ip = ipaddress.ip_address(b)
         if ip.version == 6 and ip.ipv4_mapped: ip = ip.ipv4_mapped
         if ip.is_loopback or ip.is_unspecified: return False
+        if ip.version == 6: return True          # IPv6 publico da propria rede (provedores BR); scan por IPv6 e raro
         return ip.is_private or ip.is_link_local or (ip.version == 4 and ip in ipaddress.ip_network("100.64.0.0/10"))
     except ValueError: return False
-SUNLOG = os.environ.get("AWAY_SUNLOG", os.path.expanduser("~/.config/sunshine/sunshine.log"))
+SUNLOG = os.environ.get("AWAY_SUNLOG") or next((p for p in map(os.path.expanduser, ("~/.config/sunshine/sunshine.log", "~/.var/app/dev.lizardbyte.app.Sunshine/config/sunshine/sunshine.log")) if os.path.exists(p)), os.path.expanduser("~/.config/sunshine/sunshine.log"))   # nativo ou Flatpak
 F_INPUT, F_HELPER = f"{RUNDIR}/last-input", f"{RUNDIR}/helper"
 
 def log(msg):
@@ -76,14 +77,15 @@ class Daemon:
         """Ha uma sessao de stream de verdade? O Sunshine so abre as portas UDP de video/controle/audio (47998-48000) enquanto um
         cliente esta conectado. A marca away.stream NAO serve: o app "Desktop" do Sunshine continua rodando depois que o cliente sai,
         entao o `undo` do away-stream nunca roda e a marca ficaria presa, bloqueando o Away. Le /proc/net (sem criar processo)."""
-        ports = {47998, 47999, 48000}
+        up = self.sun_ports()
+        if up is None: return self._flag_streaming()
+        return up and self.sunshine_connected()
+    def sun_ports(self):
+        """Portas UDP de sessao do Sunshine abertas? None se /proc/net ilegivel."""
         try:
-            for f in ("udp", "udp6"):
-                for l in open(f"{PROCNET}/{f}").read().splitlines()[1:]:
-                    c = l.split()
-                    if len(c) > 3 and int(c[1].rsplit(":", 1)[1], 16) in ports: return self.sunshine_connected()
-            return False
-        except (OSError, ValueError, IndexError): return self._flag_streaming()
+            return any(int(c[1].rsplit(":", 1)[1], 16) in (47998, 47999, 48000)
+                       for f in ("udp", "udp6") for c in map(str.split, open(f"{PROCNET}/{f}").read().splitlines()[1:]) if len(c) > 3)
+        except (OSError, ValueError, IndexError): return None
     def sunshine_connected(self):
         """Portas UDP abertas nao bastam: com o cliente fora (celular saiu do Moonlight) o Sunshine deixa a sessao PAUSADA e as portas
         continuam abertas. O ultimo evento do log decide: CLIENT CONNECTED = transmitindo; CLIENT DISCONNECTED ou Ping Timeout = pausado.
@@ -165,10 +167,8 @@ class Daemon:
         return self._vv
     def sun_state(self):
         """Para depurar: 'transmitindo', 'pausado' (portas abertas, cliente fora), 'acordado-esperando' (tela acesa por um cliente) ou '-'."""
-        try:
-            if self.streaming(): return "transmitindo"
-            if any(int(l.split()[1].rsplit(":", 1)[1], 16) in (47998, 47999, 48000) for f in ("udp", "udp6") for l in open(f"{PROCNET}/{f}").read().splitlines()[1:] if len(l.split()) > 3): return "pausado"
-        except (OSError, ValueError, IndexError): pass
+        if self.streaming(): return "transmitindo"
+        if self.sun_ports(): return "pausado"
         return "acordado-esperando" if self.sun_wake else "-"
     def write_status(self):
         st = {"mode": self.mode, "profile": self.profile, "since": self.enter_ts, "entered_by": self.entered_by,

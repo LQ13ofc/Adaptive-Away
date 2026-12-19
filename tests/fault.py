@@ -154,6 +154,7 @@ procnet(tcp="   0: 3832A8C0:BB75 9032A8C0:C81B 06 0:0 0:0 0 0 0 1\n   1: 3832A8C
 c = dd.sunshine_clients()
 check("14 clientes: LAN conta (TIME-WAIT e ESTAB); loopback v4/v6, LISTEN e outras portas nao", c == {"9032A8C0:C81B", "0732A8C0:9C40", "0000000000000000FFFF00000732A8C0:9C41"}, str(c))
 procnet(tcp="   0: 3832A8C0:BB75 9032A8C0:C81C 03 0:0 0:0 0 0 0 1\n   1: 3832A8C0:BB75 08080808:C81D 01 0:0 0:0 0 0 0 1\n   2: 3832A8C0:BB75 01004064:C81E 01 0:0 0:0 0 0 0 1\n")
+check("14 IPv6 publico (provedor) acorda; ::1 nao", M.lan_peer("0000280400000000000000000000AB01") and not M.lan_peer("00000000000000000000000001000000"))
 check("14 scan (SYN_RECV) e IP da internet nao acordam; Tailscale (100.64/10) acorda", dd.sunshine_clients() == {"01004064:C81E"}, str(dd.sunshine_clients()))
 
 # 15 monitor virtual ligado ao lado do fisico fora do Away: desliga em poucos segundos; sem fisico aceso nao mexe

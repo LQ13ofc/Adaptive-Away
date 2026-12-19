@@ -56,9 +56,10 @@ mkdir -p $F/100/task/100 $F/100/task/101 $F/102/task/102; mk $F/102/timerslack_n
 ok "slack: threads (inclusive nao-lider) com 50 ms" '[ "$(g $F/100/timerslack_ns)" = 50000000 ] && [ "$(g $F/101/timerslack_ns)" = 50000000 ] && [ "$(g $F/102/timerslack_ns)" = 50000000 ]'
 mkdir -p $F/100/task/103; mk $F/103/stat "103 (x) S 1 1 1 0 -1 0 0 0 0 0 0 0 0 0 20 0 1 0 9 0"; mk $F/103/timerslack_ns 50000; ./away-tune slack >/dev/null
 ok "slack de novo pega thread nova sem duplicar estado" '[ "$(g $F/103/timerslack_ns)" = 50000000 ] && [ "$(wc -l < $R/adaptive-away.slack)" = 4 ]'
+mkdir -p $F/100/task/104; mk $F/104/stat "104 (filho) S 1 1 1 0 -1 0 0 0 0 0 0 0 0 0 20 0 1 0 77 0"; mk $F/104/timerslack_ns 50000000   # nasceu no Away: herdou a folga
 mk $F/101/stat "101 (reusado) S 1 1 1 0 -1 0 0 0 0 0 0 0 0 0 20 0 1 0 999 0"; mk $F/101/timerslack_ns 123; rm -rf $F/103
 ./away-tune rollback >/dev/null 2>&1
-ok "rollback devolve o slack original (102 tinha 7), ignora thread que sumiu e PID reusado" '[ "$(g $F/100/timerslack_ns)" = 50000 ] && [ "$(g $F/102/timerslack_ns)" = 7 ] && [ "$(g $F/101/timerslack_ns)" = 123 ] && [ ! -f $R/adaptive-away.slack ]'
+ok "rollback devolve o slack original (102 tinha 7), ignora thread que sumiu e PID reusado; thread nascida no Away volta ao padrao" '[ "$(g $F/100/timerslack_ns)" = 50000 ] && [ "$(g $F/102/timerslack_ns)" = 7 ] && [ "$(g $F/101/timerslack_ns)" = 123 ] && [ ! -f $R/adaptive-away.slack ] && [ "$(g $F/104/timerslack_ns)" = 50000 ]'
 # audio entra em economia no apply e volta no rollback
 mk $S/module/snd_hda_intel/parameters/power_save 0; ./away-tune apply >/dev/null
 ok "apply: audio power_save=1" '[ "$(g $S/module/snd_hda_intel/parameters/power_save)" = 1 ]'; ./away-tune rollback >/dev/null 2>&1

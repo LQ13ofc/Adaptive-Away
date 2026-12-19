@@ -69,6 +69,19 @@ if mode == "slack-off":
             if start(t) == st: open(f"{pfs}/{t}/timerslack_ns", "w").write(old)
         except FileNotFoundError: pass          # thread ja terminou: nada a restaurar
         except OSError: bad += 1
+    # processos criados durante o Away herdaram a folga (e o "padrao" dela): nao estao no estado; voltam ao padrao do kernel
+    for p in os.listdir(pfs):
+        if not p.isdigit(): continue
+        try:
+            if os.stat(f"{pfs}/{p}").st_uid < 1000: continue
+            tids = os.listdir(f"{pfs}/{p}/task")
+        except OSError: continue
+        for t in tids:
+            if t in saved: continue
+            try:
+                f = f"{pfs}/{t}/timerslack_ns"
+                if open(f).read().strip() == NEW: open(f, "w").write("50000")
+            except OSError: pass
     if bad: print(f"slack: {bad} threads nao restauradas"); sys.exit(1)
     try: os.remove(stf)
     except OSError: pass

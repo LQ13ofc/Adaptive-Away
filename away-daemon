@@ -65,6 +65,7 @@ class Daemon:
         self.low_since, self.off_since, self.last_reoff = 0.0, 0.0, 0.0
         self.sun_seen, self.sun_wake, self.sun_last, self.sun_streamed, self.last_slack, self.sun_conn = set(), 0.0, 0.0, False, 0.0, 0.0
         self.resume, self.resume_until = set(), 0.0
+        self.left_ts, self._stuck = 0.0, 0
         self.sig, self.pending, self._gpu_seen, self._games, self._scan, self._scan_t, self._cl_t = {}, "", False, [], ({}, {}), 0.0, 0.0
         self._it, self._inh = 0.0, False
         for f in (F_SOCK, F_CMD):        # comando velho gravado com o daemon parado nao pode disparar ao subir
@@ -212,6 +213,23 @@ class Daemon:
         self.rgb(True)
         log(f"Away desfeito ({why}; perfil {orig})")
         self.mode, self.profile, self.entered_by = "normal", None, None
+        self.left_ts, self._stuck = time.time(), 0
+
+    def gpu_unstick(self):
+        """Visto no hardware: depois do low -> auto da volta, a RX 6600 ficou presa em 800 MHz com 99% de uso (jogo a 24 fps).
+        Ocupada (>= 90%) e abaixo de 1 GHz por 3 checagens seguidas logo apos sair: refaz low -> original, que destrava."""
+        drm = self.screen.drm; stuck = False
+        for c in (os.listdir(drm) if os.path.isdir(drm) else []):
+            if not re.fullmatch(r"card\d+", c): continue
+            try:
+                busy = int(open(f"{drm}/{c}/device/gpu_busy_percent").read())
+                cur = next(l for l in open(f"{drm}/{c}/device/pp_dpm_sclk").read().splitlines() if l.rstrip().endswith("*"))
+                stuck |= busy >= 90 and int(re.search(r"(\d+)\s*Mhz", cur, re.I).group(1)) < 1000
+            except (OSError, ValueError, StopIteration, AttributeError): continue
+        self._stuck = self._stuck + 1 if stuck else 0
+        if self._stuck >= 3:
+            self._stuck = 0; log("GPU presa em clock baixo depois do Away: destravando (low -> original)")
+            self.act.root("gpu-low"); self.act.root("gpu-auto")
 
     def rgb(self, on):
         """RGB da placa e do cooler apagado no Away (OpenRGB). So com rgb_profile: o OpenRGB nao le o efeito do hardware, entao a volta precisa de um perfil salvo."""
@@ -246,6 +264,7 @@ class Daemon:
                 self.sun_conn = time.time()
 
         if self.mode == "normal":
+            if time.time() - self.left_ts < 60: self.gpu_unstick()
             if cmd == "enter":
                 if streaming:       # apagar a tela com alguem transmitindo faria acender e apagar em loop: entra quando o stream terminar
                     self.sun_wake = self.sun_last = time.time(); self.sun_streamed = True; log("stream ativo: o Away entra quando ele terminar"); return

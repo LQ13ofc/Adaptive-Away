@@ -217,4 +217,16 @@ G = {"v": {"g.scope": 50.0}}; d.gpu.scan = lambda: (dict(G["v"]), {}); d.tick()
 G["v"] = {}; d.tick(); d.tick()
 check("23 jogo 'sumiu' numa amostra: perfil game segue com a mesma unidade limitada", seen[-1] == ("game", ["g.scope"]) and seen[-2] == ("game", ["g.scope"]), str(seen[-3:]))
 
+# 24 GPU presa em clock baixo logo apos sair do Away (visto no hardware): destrava com low -> original; GPU subindo normal nao mexe
+cleanup(); d = new(); heartbeat(); d.sunshine_clients = lambda: set(); RC = []; d.act.root = lambda *a: RC.append(a) or True
+GD = f"{T}/drm/card9/device"; os.makedirs(GD, exist_ok=True)
+def gpu(busy, sclk): open(f"{GD}/gpu_busy_percent", "w").write(str(busy)); open(f"{GD}/pp_dpm_sclk", "w").write(f"0: 500Mhz \n1: {sclk}Mhz *\n2: 2750Mhz \n")
+d.pending = "enter"; d.tick(); d.leave("x"); RC.clear()
+gpu(99, 2605); d.tick(); d.tick(); d.tick(); check("24 GPU ocupada em clock alto: nao mexe", RC == [], str(RC))
+gpu(99, 800); d.tick(); d.tick(); check("24 presa 2 checagens: ainda espera", RC == [])
+d.tick(); check("24 presa 3 checagens: destrava (gpu-low, gpu-auto)", RC == [("gpu-low",), ("gpu-auto",)], str(RC))
+RC.clear(); gpu(20, 800); d.tick(); d.tick(); d.tick(); check("24 clock baixo com GPU ociosa (normal): nao mexe", RC == [])
+gpu(99, 800); d.left_ts -= 61; d.tick(); d.tick(); d.tick(); check("24 depois de 60 s da saida: nao vigia mais", RC == [])
+import shutil; shutil.rmtree(f"{T}/drm/card9")
+
 print("\nFALHAS:", fails if fails else "nenhuma"); sys.exit(1 if fails else 0)

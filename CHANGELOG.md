@@ -12,6 +12,8 @@
 - Jogos da Steam: a Steam também abre os jogos no próprio cgroup; só o processo do jogo é limitado, nunca o cliente (`steam`, `steamwebhelper`), e os downloads seguem no Away.
 - Daemon mais leve no Away com jogo: conexões do Moonlight lidas a cada 3 s, GPU a cada 5 s, tick de 2 s (2,2% → ~1% de um núcleo). Medido: limitar o jogo a 15% do tempo não economiza mais que 35% (40,0 vs 40,4 W); 5% gasta mais.
 
+- GPU presa em 800 MHz depois de sair do Away (visto com o Zelda: 24 fps, GPU 99% ocupada a 27 W): nos 60 s seguintes à saída, GPU ocupada e abaixo de 1 GHz por 3 checagens refaz low → original, que destrava. Medido: o `low` no Away economiza ~4 W com jogo (43 vs 47 W), por isso fica.
+
 ## 1.1.0 (2026-12-19)
 **Removido**
 - Monitor virtual e o modo `disable-output`: a tela agora é só por DPMS. A chave `screen_off_method` é ignorada. Quem usou `stage-virtual on` na 1.0.0: `sudo ./away-root stage-virtual off` e reinicie (o `uninstall` também limpa).

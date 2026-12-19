@@ -36,6 +36,11 @@ Na BIOS (ASUS Z390-F, Advanced > CPU Configuration > CPU Power Management Contro
 
 Outros que sobram: LEDs RGB da placa (Aura) e do water cooler H115i apagados no Away (openrgb, `cachyos-extra-v3`; ~1-3 W), ventoinhas/bomba do H115i em modo silencioso no Away (liquidctl, fora dos repositórios), runtime PM de SSD e portas SATA (feito agora).
 
+### Depois da BIOS (Package C State Limit = C10, reboot)
+MSR 0xE2 agora = C10. turbostat: normal PC2 80%, Away PC2 66%; **PC6/PC8/PC10 continuam 0%**. Pacote em Away ~3,0 W (antes 2,5 W em outra medição: diferença está no ruído).
+Bloqueio dos estados profundos: o link PCIe da RX 6600 (`01:00.0`, `03:00.0`) está sem L1 (`l1_aspm=0`), e o kernel **recusa** ligar (`echo 1 > .../link/l1_aspm` não muda o valor; GPU e kernel sem erro no teste). Sem L1 na GPU de linhas da CPU, o pacote não passa de PC2: limite comum de desktop com placa de vídeo.
+Única tentativa restante: `amdgpu.aspm=1` na linha do kernel (força ASPM no driver; reboot; risco de tela preta/travamento da GPU, desfazível tirando o parâmetro). Ganho esperado pequeno (1-2 W, estimativa).
+
 ## Prioridade 1: maior ganho, baixo risco
 1. **Coalescer timers em Away (ideia do Mac: timer coalescing).** No Away, `away-tune slack on` grava `timerslack_ns` = 50 ms nas threads de processos do usuário (inclusive Sunshine), e `slack off` restaura o valor anterior (fica salvo no estado em /run). Corta as 100 acordadas/s do Sunshine para ~20/s sem pará-lo. Precisa de root (`CAP_SYS_NICE`; confirmado: sem root dá "Operação não permitida"). Validar: acordadas antes/depois, e conexão do Moonlight continua < 1 s. Risco: timers atrasam até 50 ms (só em Away; o stream sai do Away).
 2. **BIOS (feito por você, não por software):** ErP Ready, Package C State Limit = C10/Auto, ASPM nativo (PCH/DMI). Medir antes/depois.

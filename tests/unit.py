@@ -96,10 +96,35 @@ from aaway.actions import Actions as A2
 calls2 = []
 def fr(*a, timeout=15): calls2.append(a); return subprocess.CompletedProcess(a, 0, "", "")
 a2 = A2(runner=fr)
-check("adopt: pid:N vira away-game-N.scope (StartTransientUnit uma vez so)", a2.adopt("pid:501") == "away-game-501.scope" and a2.adopt("pid:501") == "away-game-501.scope" and sum(1 for c in calls2 if "StartTransientUnit" in c) == 1)
+MP = str(os.getpid())
+check("adopt: pid:N vira away-game-N.scope (StartTransientUnit uma vez so) e guarda o cgroup de origem", a2.adopt(f"pid:{MP}") == f"away-game-{MP}.scope" and a2.adopt(f"pid:{MP}") == f"away-game-{MP}.scope" and sum(1 for c in calls2 if "StartTransientUnit" in c) == 1 and a2.orig_cg[MP].startswith("/"))
 check("adopt: unidade normal passa direto", a2.adopt("app-x.scope") == "app-x.scope")
 a3 = A2(runner=lambda *a, timeout=15: subprocess.CompletedProcess(a, 1, "", "nao"))
 check("adopt: systemd recusou -> None (tenta de novo depois)", a3.adopt("pid:7") is None)
+
+# ---- volta EXATA: cota/peso de antes devolvidos (nao "vazio"), foto em disco sobrevive a queda, jogo volta ao cgroup de origem
+import aaway.actions as AM2
+check("usec_pct: 1s=100%, 500ms=50%, 2.5s=250%, infinity=sem limite", [AM2.usec_pct(x) for x in ("1s", "500ms", "2.5s", "infinity")] == ["100%", "50%", "250%", ""])
+SF = f"{T}/before.json"; PR = {"u.scope": ("500ms", "50")}; SP = []
+def fr2(*a, timeout=15):
+    if a[:3] == ("systemctl", "--user", "show"): q, w = PR[a[-1]]; return subprocess.CompletedProcess(a, 0, f"CPUQuotaPerSecUSec={q}\nCPUWeight={w}\n", "")
+    if a[:3] == ("systemctl", "--user", "set-property"):
+        SP.append(a[4:]); kv = dict(x.split("=", 1) for x in a[5:])
+        PR[a[4]] = ({"": "infinity", "50%": "500ms", "100%": "1s"}.get(kv["CPUQuota"], "?"), kv["CPUWeight"] or "[not set]"); return subprocess.CompletedProcess(a, 0, "", "")
+    return subprocess.CompletedProcess(a, 0, "", "")
+x = AM2.Actions(runner=fr2, state_file=SF); x.throttle("u.scope", "100%")
+check("throttle grava a foto de antes no disco antes de mexer", json.load(open(SF))["prev"]["u.scope"][:2] == ["50%", "50"])
+y = AM2.Actions(runner=fr2, state_file=SF)       # daemon caiu e voltou: foto lida do disco
+check("foto sobrevive a queda: unidade segue marcada para devolver", y.throttled == {"u.scope"})
+y.unthrottle(); check("volta devolve EXATAMENTE a cota/peso de antes (50%, 50), nao o padrao", SP[-1] == ("u.scope", "CPUQuota=50%", "CPUWeight=50") and PR["u.scope"] == ("500ms", "50"))
+check("tudo devolvido: foto apagada", not os.path.exists(SF) and not y.throttled)
+CG = f"{T}/cgx"; os.makedirs(f"{CG}/orig.service", exist_ok=True); open(f"{CG}/orig.service/cgroup.procs", "w").write("")
+AM2.CGROOT = f"{T}/cgx"; z = AM2.Actions(runner=fr2, state_file=SF); me = str(os.getpid()); z.orig_cg[me] = "/orig.service"; z.release()
+check("release devolve o jogo ao cgroup de origem", open(f"{CG}/orig.service/cgroup.procs").read() == me and not z.orig_cg)
+z.orig_cg["999999999"] = "/orig.service"; z.release(); check("release: jogo que fechou e esquecido", not z.orig_cg)
+AM2.CGROOT = "/sys/fs/cgroup"
+w2 = AM2.Actions(runner=fr2, state_file=SF); w2.throttled.add("v.scope"); w2.orig_cg["1"] = "/a"
+check("verify lista o que nao voltou", len(w2.verify("")) == 2)
 
 # ---- RGB no Away (OpenRGB): so com rgb_profile; apagar e acender em ordem
 d = M.Daemon(); calls = []; real_popen = M.subprocess.Popen

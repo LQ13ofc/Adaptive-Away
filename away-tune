@@ -19,7 +19,10 @@ KEEP='xhci_hcd|xhci-pci-renesas|e1000e|iwlwifi|nvme|amdgpu|snd_hda_intel'
 gpu_auto() {   # restaura cada placa; so apaga o estado da que voltou. Retorna 1 se alguma falhar.
   local rc=0 sf card
   for sf in $RUN/adaptive-away.gpu.*; do [ -f "$sf" ] || continue; card=${sf##*.}
-    if echo "$(cat $sf)" > $SYS/class/drm/$card/device/power_dpm_force_performance_level 2>/dev/null; then rm -f "$sf"; log "gpu restaurada ($card)"
+    f=$SYS/class/drm/$card/device/power_dpm_force_performance_level; v=$(cat $sf)
+    # empurrao low -> valor salvo: visto na RX 6600, so gravar auto de volta deixou o clock preso em 800 MHz
+    echo low > $f 2>/dev/null
+    if echo "$v" > $f 2>/dev/null && [ "$(cat $f)" = "$v" ]; then rm -f "$sf"; log "gpu restaurada ($card: $v)"
     else log "FALHOU gpu restaurar $card"; rc=1; fi
   done; return $rc; }
 case "${1:-status}" in
@@ -125,7 +128,7 @@ set-turbo|set-maxperf)
 rollback)
   fail=0
   if [ -f $RUN/adaptive-away.ps ]; then
-    f2=0; while read -r f v; do echo "$v" > "$f" 2>/dev/null || { log "FALHOU rollback $f"; f2=1; }; done < $RUN/adaptive-away.ps
+    f2=0; while read -r f v; do { echo "$v" > "$f" && [ "$(cat "$f")" = "$v" ]; } 2>/dev/null || { log "FALHOU rollback $f (esta $(cat "$f" 2>/dev/null), era $v)"; f2=1; }; done < $RUN/adaptive-away.ps
     [ $f2 = 0 ] && rm -f $RUN/adaptive-away.ps || fail=1
   fi
   gpu_auto || fail=1
@@ -135,7 +138,7 @@ rollback)
   fi
   if [ -f "$ST" ]; then
     # desfaz na ordem inversa
-    while read -r f v; do echo "$v" > "$f" 2>/dev/null || { log "FALHOU rollback $f"; fail=1; }; done < <(tac "$ST")
+    while read -r f v; do { echo "$v" > "$f" && [ "$(cat "$f")" = "$v" ]; } 2>/dev/null || { log "FALHOU rollback $f (esta $(cat "$f" 2>/dev/null), era $v)"; fail=1; }; done < <(tac "$ST")
     [ $fail = 0 ] && rm -f "$ST"
   else [ $fail = 0 ] && { echo "nada a reverter"; exit 0; }; fi
   if [ $fail = 0 ]; then log "rollback ok"; else echo "rollback incompleto; estado mantido em $RUN"; exit 1; fi;;

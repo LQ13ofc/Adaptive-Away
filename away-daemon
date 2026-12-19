@@ -9,7 +9,7 @@ from aaway.screen import Screen
 from aaway.signals import Sampler, GpuClients
 
 RT = os.environ.get("AWAY_RT") or os.environ.get("XDG_RUNTIME_DIR", "/tmp")
-F_CMD, F_STATUS, F_ORIG, F_STREAM, F_SOCK, F_FROZEN = (f"{RT}/away.{x}" for x in ("cmd", "status", "orig", "stream", "sock", "frozen"))
+F_CMD, F_STATUS, F_ORIG, F_STREAM, F_SOCK, F_FROZEN, F_ACTS = (f"{RT}/away.{x}" for x in ("cmd", "status", "orig", "stream", "sock", "frozen", "before"))
 RUNDIR = os.environ.get("AWAY_RUNDIR", "/run/adaptive-away")        # escrito pelo helper de root
 PROCNET = os.environ.get("AWAY_PROCNET", "/proc/net")
 def lan_peer(h):
@@ -59,7 +59,7 @@ def choose(sig, cfg, games, compute, streaming):
 class Daemon:
     def __init__(self):
         self.cfg, self.cfg_t = C.load(log=log), C.mtime()
-        self.act, self.screen = Actions(log, freeze_state=F_FROZEN), Screen(os.environ.get("AWAY_DRM", "/sys/class/drm"), log=log)
+        self.act, self.screen = Actions(log, freeze_state=F_FROZEN, state_file=F_ACTS), Screen(os.environ.get("AWAY_DRM", "/sys/class/drm"), log=log)
         self.sampler, self.gpu = Sampler(), GpuClients(self.cfg["game_deny"])
         self.mode, self.profile, self.enter_ts, self.entered_by = "normal", None, 0.0, None
         self.low_since, self.off_since, self.last_reoff = 0.0, 0.0, 0.0
@@ -195,7 +195,7 @@ class Daemon:
     def leave(self, why, light=False):
         if not light: self.sun_wake = 0.0      # saida pedida pelo usuario (away leave, emergencia, input fisico...): nada de voltar ao Away sozinho depois
         self.off_since = 0.0        # sem isso, tela ainda apagada por fora reentraria em Away na hora
-        if self.mode != "away" and not os.path.exists(F_ORIG): return
+        if self.mode != "away" and not os.path.exists(F_ORIG) and not os.path.exists(F_ACTS): return
         orig = "performance"
         # cada passo e independente: uma falha nao pode impedir os outros nem deixar o modo preso em away
         try:
@@ -206,8 +206,16 @@ class Daemon:
             # o economizador ocioso do usuario e dono do estado normal (performance): sem corrida com ele
             if subprocess.run(["systemctl", "--user", "is-active", "--quiet", "perfil-energia-ocioso.service"], timeout=5).returncode == 0: orig = "performance"
         except (OSError, subprocess.TimeoutExpired): pass
-        try: self.act.restore(orig)
-        except Exception as e: log(f"ERRO ao restaurar perfil: {e!r}")
+        # volta exata: restaura a foto de antes e confere; o que nao voltou e refeito uma vez e, se ainda falhar, vai para o log
+        for tentativa in (1, 2):
+            try: self.act.restore(orig)
+            except Exception as e: log(f"ERRO ao restaurar perfil: {e!r}")
+            try: bad = self.act.verify(orig)
+            except Exception as e: bad = [repr(e)]
+            if (light or self.entered_by != "external") and not self.screen.any_on(): bad.append("monitor apagado")
+            if not bad: break
+            log(f"volta incompleta (tentativa {tentativa}): " + "; ".join(bad))
+            if "monitor apagado" in bad: self.screen.on()
         try: os.remove(F_ORIG)
         except OSError: pass
         self.rgb(True)
@@ -343,7 +351,7 @@ class Daemon:
 
     def run(self):
         self.act.limiter.thaw_leftover()          # queda anterior com jogo congelado: descongela antes de tudo
-        if os.path.exists(F_ORIG): log("sobra de execucao anterior: restaurando"); self.mode = "away"; self.leave("recuperacao")
+        if os.path.exists(F_ORIG) or os.path.exists(F_ACTS): log("sobra de execucao anterior: restaurando"); self.mode = "away"; self.leave("recuperacao")
         for s in (signal.SIGTERM, signal.SIGINT): signal.signal(s, self.stop)
         last_err, last_err_t = "", 0.0
         while True:

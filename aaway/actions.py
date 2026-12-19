@@ -1,24 +1,51 @@
 """Aplicacao de perfis: perfil de energia (usuario), quota de CPU de jogo (usuario) e ajustes de root via sudo (away-tune)."""
-import os, subprocess, time
+import json, os, re, subprocess, time
 from aaway.limiter import Limiter
 
 CGROOT = os.environ.get("AWAY_CGROOT", "/sys/fs/cgroup")
 
 TUNE = os.environ.get("AWAY_TUNE", "/usr/local/lib/adaptive-away/away-tune")   # testes apontam para um falso: nunca tocam no sistema real
 
+def usec_pct(v):
+    """CPUQuotaPerSecUSec do systemctl ('1s', '500ms', '2.5s', 'infinity') -> argumento de CPUQuota= ('100%', '' = sem limite)."""
+    m = re.fullmatch(r"([\d.]+)(us|ms|s)", v or "")
+    if not m: return ""
+    return f"{round(float(m.group(1)) * {'us': 1e-4, 'ms': 0.1, 's': 100}[m.group(2)])}%"
+
 def sh(*a, timeout=15):
     try: return subprocess.run(a, capture_output=True, text=True, timeout=timeout)
     except (OSError, subprocess.TimeoutExpired) as e: return subprocess.CompletedProcess(a, 1, "", str(e))
 
 class Actions:
-    def __init__(self, log=print, runner=sh, tune=TUNE, freeze_state=None):
-        self.log, self.run, self.tune = log, runner, tune
+    def __init__(self, log=print, runner=sh, tune=TUNE, freeze_state=None, state_file=None):
+        self.log, self.run, self.tune, self.state_file = log, runner, tune, state_file
+        # foto de antes, em disco (sobrevive a queda do daemon): a volta devolve EXATAMENTE isto
+        self.prev = {}       # unidade -> [CPUQuota=, CPUWeight=, valor bruto da cota, valor bruto do peso] de antes do limite
+        self.orig_cg = {}    # pid do jogo separado -> cgroup de onde ele veio
         self.limiter, self._cg, self._adopted = Limiter(log, freeze_state), {}, set()
         self._root_ok, self._root_t, self._ppd_chk = False, 0.0, 0.0
         self.applied = {}        # ultimo valor aplicado por chave (evita repetir/spam)
         self.throttled = set()
         self.gs_limited = set()  # displays do gamescope com fps limitado por nos
         self._gs = {}            # unidade -> display do gamescope ('' = fora dele); cache enquanto a unidade estiver na lista
+        try:
+            st = json.load(open(state_file)) if state_file else {}
+            self.prev, self.orig_cg = dict(st.get("prev", {})), {str(k): v for k, v in st.get("orig_cg", {}).items()}
+            self.throttled = set(self.prev)
+        except (OSError, ValueError, AttributeError, TypeError): pass
+
+    def _save(self):
+        if not self.state_file: return
+        try:
+            if self.prev or self.orig_cg:
+                tmp = self.state_file + ".tmp"; json.dump({"prev": self.prev, "orig_cg": self.orig_cg}, open(tmp, "w")); os.replace(tmp, self.state_file)
+            elif os.path.exists(self.state_file): os.remove(self.state_file)
+        except OSError: pass
+
+    def _props(self, unit):
+        r = self.run("systemctl", "--user", "show", "-p", "CPUQuotaPerSecUSec", "-p", "CPUWeight", unit)
+        kv = dict(l.split("=", 1) for l in r.stdout.splitlines() if "=" in l)
+        return kv.get("CPUQuotaPerSecUSec", "infinity"), kv.get("CPUWeight", "[not set]")
 
     @property
     def have_root(self):
@@ -76,10 +103,12 @@ class Actions:
         if not unit.startswith("pid:"): return unit
         pid = unit[4:]; scope = f"away-game-{pid}.scope"
         if pid not in self._adopted:
+            try: orig = open(f"/proc/{pid}/cgroup").read().strip().split("::", 1)[1]
+            except (OSError, IndexError): return None
             r = self.run("busctl", "--user", "call", "org.freedesktop.systemd1", "/org/freedesktop/systemd1", "org.freedesktop.systemd1.Manager",
                          "StartTransientUnit", "ssa(sv)a(sa(sv))", scope, "fail", "2", "PIDs", "au", "1", pid, "Description", "s", "Adaptive Away: jogo", "0")
             if r.returncode != 0: return None        # processo sumiu ou systemd recusou: tenta de novo no proximo tick
-            self._adopted.add(pid); self.log(f"jogo (pid {pid}) separado do cgroup do Sunshine em {scope}")
+            self._adopted.add(pid); self.orig_cg[pid] = orig; self._save(); self.log(f"jogo (pid {pid}) separado de {orig.rsplit('/', 1)[-1]} em {scope}")
         return scope
 
     def gamescope_display(self, unit):
@@ -114,15 +143,41 @@ class Actions:
 
     def throttle(self, unit, quota):
         if unit in self.throttled: return
+        q, w = self._props(unit)
+        self.prev[unit] = [usec_pct(q), "" if w == "[not set]" else w, q, w]; self._save()     # antes de mexer: a foto vai para o disco
         if self.run("systemctl", "--user", "set-property", "--runtime", unit, f"CPUQuota={quota}", "CPUWeight=20").returncode == 0:
             self.throttled.add(unit); self.log(f"jogo ({unit}): CPU limitada a {quota} (100% = 1 nucleo)")
+        else: self.prev.pop(unit, None); self._save()
     def unthrottle(self, only=None):
         for u in ([only] if only else list(self.throttled)):
-            if self.run("systemctl", "--user", "set-property", "--runtime", u, "CPUQuota=", "CPUWeight=").returncode == 0:
-                self.throttled.discard(u)          # falhou: continua na lista para nova tentativa
+            q, w, *_ = self.prev.get(u, ["", ""])
+            r = self.run("systemctl", "--user", "set-property", "--runtime", u, f"CPUQuota={q}", f"CPUWeight={w}")
+            gone = "not loaded" in (r.stderr or "") or "not found" in (r.stderr or "")      # unidade sumiu (jogo fechou): nada a devolver
+            if r.returncode == 0 and not gone and len(self.prev.get(u, [])) == 4 and self._props(u) != tuple(self.prev[u][2:]):
+                self.log(f"FALHOU devolver a CPU de {u}: esta {self._props(u)}, era {tuple(self.prev[u][2:])}"); continue
+            if r.returncode == 0 or gone:
+                self.throttled.discard(u); self.prev.pop(u, None); self._save()     # falhou: continua na lista para nova tentativa
+
+    def release(self):
+        """Devolve cada jogo separado ao cgroup de onde veio (o scope vazio some sozinho)."""
+        for pid, orig in list(self.orig_cg.items()):
+            if not os.path.exists(f"/proc/{pid}"): self.orig_cg.pop(pid); self._adopted.discard(pid); continue
+            try:
+                with open(f"{CGROOT}{orig}/cgroup.procs", "w") as f: f.write(pid)
+                self.orig_cg.pop(pid); self._adopted.discard(pid); self.log(f"jogo (pid {pid}) devolvido a {orig.rsplit('/', 1)[-1]}")
+            except OSError as e: self.log(f"FALHOU devolver o jogo (pid {pid}) a {orig}: {e}")
+        self._save()
+
+    def verify(self, ppd):
+        """Confere a volta: lista o que NAO esta como antes (vazio = tudo restaurado)."""
+        bad = [f"cota de CPU ainda em {u}" for u in self.throttled] + [f"jogo {p} fora do cgroup original" for p in self.orig_cg]
+        if self.limiter.paths: bad.append("jogo ainda congelando")
+        if self.gs_limited: bad.append("fps do gamescope ainda limitado")
+        if ppd and self.ppd_get() not in ("", ppd): bad.append(f"perfil de energia {self.ppd_get()} (era {ppd})")
+        return bad
 
     def restore(self, ppd):
         """Desfaz tudo: quota, ajustes de root e perfil de energia."""
-        self.limiter.clear(); self.gs_clear(); self.unthrottle(); self.root("rollback")
+        self.limiter.clear(); self.gs_clear(); self.unthrottle(); self.release(); self.root("rollback")
         for k in ("turbo", "maxperf", "gpu"): self.applied.pop(k, None)
         self.applied.pop("ppd", None); self.ppd_set(ppd)

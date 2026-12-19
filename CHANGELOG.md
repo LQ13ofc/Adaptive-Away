@@ -14,6 +14,8 @@
 
 - GPU presa em 800 MHz depois de sair do Away (visto com o Zelda: 24 fps, GPU 99% ocupada a 27 W): nos 60 s seguintes à saída, GPU ocupada e abaixo de 1 GHz por 3 checagens refaz low → original, que destrava. Medido: o `low` no Away economiza ~4 W com jogo (43 vs 47 W), por isso fica.
 
+- Volta exata: valor de antes de cada ajuste guardado em arquivo e devolvido exatamente (cota/peso de CPU anteriores, jogo de volta ao cgroup de origem, GPU com empurrão low → valor salvo), relido e comparado depois; falha é refeita e registrada, e o arquivo sobrevive a queda do daemon.
+
 ## 1.1.0 (2026-12-19)
 **Removido**
 - Monitor virtual e o modo `disable-output`: a tela agora é só por DPMS. A chave `screen_off_method` é ignorada. Quem usou `stage-virtual on` na 1.0.0: `sudo ./away-root stage-virtual off` e reinicie (o `uninstall` também limpa).

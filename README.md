@@ -103,6 +103,9 @@ Mede a CPU e a RAM pelo RAPL (exato) e a GPU pelo sensor da placa; o resto do PC
 - Do original reaproveitei: respeitar inibidores (a auto-entrada espera apps que pedem tela acordada, como vídeo; ignora o `claude`, configurável em `inhibit_ignore`), e acordar por periférico físico (aqui o `away-input` avisa o daemon na hora, sem esperar o próximo ciclo).
 - Dica: configure no KDE o botão Power/Sleep para "Desligar a tela"; o Away entra sozinho depois de `enter_delay` segundos e sai quando a tela acende.
 
+## Volta exata ao estado de antes
+Ao entrar, tudo que o Away vai mexer tem o valor de antes guardado em arquivo: parte de root em `/run/adaptive-away.*` (SATA, PCI, SSD, escrita de disco, áudio, ASPM, GPU, turbo, timer slack por thread) e parte do usuário em `$XDG_RUNTIME_DIR/away.before` (cota e peso de CPU de cada unidade e o cgroup de origem de cada jogo separado) e `away.orig` (perfil de energia). Ao sair, cada valor volta exatamente ao que era (não ao padrão), o jogo volta ao cgroup de onde veio, e tudo é relido e comparado: o que não bateu é refeito uma vez e, se ainda falhar, vai para o log (`volta incompleta` / `FALHOU rollback ... (esta X, era Y)`) e o arquivo fica guardado para a próxima tentativa. Se o daemon cair no Away, os arquivos sobrevivem e a restauração roda quando ele voltar. Verificado no PC: impressão digital de todo esse estado idêntica antes e depois de 2 ciclos com um jogo aberto.
+
 ## Desfazer
 - Veio da 1.0.0 e ligou o monitor virtual (`stage-virtual on`)? Ele foi removido na 1.1: rode `sudo ~/adaptive-away/away-root stage-virtual off` e reinicie.
 - `away emergency` restaura na hora. `away off` para o daemon.

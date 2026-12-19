@@ -70,6 +70,7 @@ class Daemon:
         for f in (F_SOCK, F_CMD):        # comando velho gravado com o daemon parado nao pode disparar ao subir
             try: os.remove(f)
             except OSError: pass
+        self._rgb = None
         self.sock = socket.socket(socket.AF_UNIX, socket.SOCK_DGRAM); self.sock.bind(F_SOCK)   # comandos do `away` chegam aqui, sem polling
 
     # ---------- estado ----------
@@ -184,6 +185,7 @@ class Daemon:
         if self.cfg["timer_slack"]: self.act.root("slack")
         if self.cfg["aspm_in_away"]: self.act.root("aspm")
         self.last_slack = time.time()
+        self.rgb(False)
         if by != "external":
             try:
                 if not self.screen.off(): log("FALHOU apagar o monitor (kscreen-doctor); o Away segue, a tela fica acesa")
@@ -206,8 +208,21 @@ class Daemon:
         except Exception as e: log(f"ERRO ao restaurar perfil: {e!r}")
         try: os.remove(F_ORIG)
         except OSError: pass
+        self.rgb(True)
         log(f"Away desfeito ({why}; perfil {orig})")
         self.mode, self.profile, self.entered_by = "normal", None, None
+
+    def rgb(self, on):
+        """RGB da placa e do cooler apagado no Away (OpenRGB). So com rgb_profile: o OpenRGB nao le o efeito do hardware, entao a volta precisa de um perfil salvo."""
+        prof = self.cfg["rgb_profile"]
+        if not prof: return
+        # shortcut: o OpenRGB aberto (GUI) pode reescrever as cores por cima; se isso acontecer, falar com o servidor via --client
+        if self._rgb and self._rgb.poll() is None:      # um por vez: apagar e acender fora de ordem deixaria o RGB errado
+            try: self._rgb.wait(5)
+            except subprocess.TimeoutExpired: self._rgb.kill()
+        args = ["-p", prof] if on else ["-m", "direct", "-c", "000000"]
+        try: self._rgb = subprocess.Popen(["openrgb", "--noautoconnect", *args], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
+        except OSError as e: self._rgb = None; log(f"FALHOU RGB ({e!r}): openrgb instalado?")
 
     # ---------- um tick ----------
     def tick(self):

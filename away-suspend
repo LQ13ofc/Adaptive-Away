@@ -20,5 +20,5 @@ case "${1:-}" in
   send) send || nodaemon;;
   *) ls "$RUN"/*/away.sock >/dev/null 2>&1 || { nodaemon; exit 1; }     # unidade falha: o KDE/logind veem o erro em vez de "nada aconteceu"
      logger -t adaptive-away "suspender pedido: entrando em Away no lugar"
-     systemd-run -q --on-active=3s --unit=adaptive-away-enter-late "$0" send || send || nodaemon;;
+     systemd-run -q --on-active=3s --timer-property=AccuracySec=100ms --unit=adaptive-away-enter-late "$0" send || send || nodaemon;;
 esac

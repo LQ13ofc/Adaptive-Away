@@ -50,6 +50,7 @@ Configuração em `~/.config/adaptive-away/config.json` (recarrega sozinha). Cam
 | `sunshine_wake` / `sunshine_idle` / `sunshine_end` | true / 60 / 5 | acende a tela para o Moonlight; volta ao Away se não transmitir / após o stream acabar |
 | `timer_slack` | true | timers dos seus programas com folga de 50 ms no Away (menos acordadas) |
 | `aspm_in_away` | false | PCIe ASPM `powersave` no Away (~1-3 W; teste antes: em algumas placas trava a GPU) |
+| `rgb_profile` | "" | Nome de um perfil do OpenRGB: no Away todo o RGB (placa, cooler) apaga; ao sair carrega esse perfil. Vazio = não mexe. Crie o perfil no OpenRGB com a iluminação que você quer e salve (ex.: `normal`) |
 | `root_tweaks` | true | SATA, runtime PM, áudio, escrita de disco agrupada no Away |
 | `power_meter_url` | "" | tomada inteligente para watts reais no `away power` (Tasmota `http://IP/cm?cmnd=Status%208`, Shelly `http://IP/rpc/Switch.GetStatus?id=0`) |
 | `power_model` | 26 W, 85% | estimativa do resto do PC e da fonte quando não há tomada |

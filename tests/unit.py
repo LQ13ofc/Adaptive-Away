@@ -74,6 +74,20 @@ check("ppd: segunda chamada dentro de 30 s nao gasta subprocesso", len(cl) == n)
 cur["v"] = "performance"; a2._ppd_chk = 0; a2.ppd_set("power-saver")
 check("ppd: troca externa detectada e reaplicada", cur["v"] == "power-saver")
 
+# ---- RGB no Away (OpenRGB): so com rgb_profile; apagar e acender em ordem
+d = M.Daemon(); calls = []; real_popen = M.subprocess.Popen
+class FakeP:
+    def __init__(s, a, **k): calls.append(a[2:])
+    def poll(s): return 0
+M.subprocess.Popen = FakeP
+try:
+    d.cfg["rgb_profile"] = ""; d.rgb(False); check("rgb: sem perfil nao mexe no RGB", calls == [])
+    d.cfg["rgb_profile"] = "normal"; d.rgb(False); d.rgb(True)
+    check("rgb: apaga com direct 000000 e volta com -p perfil", calls == [["-m", "direct", "-c", "000000"], ["-p", "normal"]])
+finally: M.subprocess.Popen = real_popen
+check("rgb_profile invalido (comeca com -) vira vazio", C.sanitize(C._merge(C.DEFAULTS, {"rgb_profile": "--server"}))["rgb_profile"] == "")
+check("rgb_profile normal aceito", C.sanitize(C._merge(C.DEFAULTS, {"rgb_profile": "Meu perfil"}))["rgb_profile"] == "Meu perfil")
+
 # ---- inibicoes (como o suspender original, a auto-entrada respeita apps que pedem tela acordada)
 d = M.Daemon(); real_run = subprocess.run
 def busctl(items, rc=0):

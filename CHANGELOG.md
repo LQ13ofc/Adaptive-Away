@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.2.0 (não lançado)
+- RGB apagado no Away pelo OpenRGB (`rgb_profile`: perfil carregado ao sair).
+- Botão Suspender: o Away entra em 3 s, e não 10 s (o timer do `systemd-run` tinha precisão de 1 min). Nesse intervalo o KDE apagava e reacendia a tela.
+
 ## 1.1.0 (2026-12-19)
 **Removido**
 - Monitor virtual e o modo `disable-output`: a tela agora é só por DPMS. A chave `screen_off_method` é ignorada. Quem usou `stage-virtual on` na 1.0.0: `sudo ./away-root stage-virtual off` e reinicie (o `uninstall` também limpa).

@@ -12,6 +12,24 @@
 
 Quem ainda acorda a CPU em Away: o app Claude Desktop (~190/s, só enquanto esta sessão está aberta), **Sunshine ~119/s** (uma thread `TaskPool::worker` acorda 100x/s mesmo sem cliente), ananicy-cpp 13/s, powerdevil 12/s.
 
+## Status após executar o plano (medido no PC real)
+Away antes → depois: interrupções/s 686 → 535; trocas de contexto/s 480 → 355; Sunshine 119 → 34 acordadas/s; C10 ~99%; GPU 3 W. Ao sair do Away tudo volta (áudio 0, ASPM default, timers originais).
+
+| # | Item | Status |
+|---|---|---|
+| 1 | Timers agrupados (`timerslack` 50 ms, threads de usuário, renovado a cada 120 s) | **feito**, medido |
+| 2 | BIOS (ErP, Package C State, ASPM nativo) | **seu**: não dá por software |
+| 3 | Tomada inteligente no `away power` (`power_meter_url`, Tasmota/Shelly) | **feito**, testado com servidor falso; falta o aparelho |
+| 4 | ASPM `powersave` no Away (`aspm_in_away`) | **feito**; teste de 60 s com GPU, rede e disco sem erro; ligado na sua config, padrão desligado |
+| 5 | Áudio `power_save=1` no Away | **feito**, medido |
+| 6 | Perfil POWER_SAVING da GPU | **descartado**: exige nível `manual`, conflita com `low`, que já zera o sclk |
+| 7 | Limite de fps pelo gamescope (`gamescopectl debug_set_fps_limit`) | **feito**; testado com gamescope headless (CPU do jogo -50%) |
+| 8 | Vários clientes Sunshine | **feito** (conta conexões no log) |
+| 9 | Scan de rede não acorda (ignora SYN_RECV e IP fora de LAN/VPN) | **feito** |
+| 10 | Wi-Fi cai ~5 s no botão Suspender | **limite**: NetworkManager não tem opção para ignorar o PrepareForSleep do logind; use `away enter` ou apagar a tela para não ter queda |
+| 11 | YouTube/MPRIS ao vivo | **seu**: testar com vídeo tocando |
+| 12 | Jogo real sob o limitador | **seu**: abrir um jogo e `away enter` |
+
 ## Prioridade 1: maior ganho, baixo risco
 1. **Coalescer timers em Away (ideia do Mac: timer coalescing).** No Away, `away-tune slack on` grava `timerslack_ns` = 50 ms nas threads de processos do usuário (inclusive Sunshine), e `slack off` restaura o valor anterior (fica salvo no estado em /run). Corta as 100 acordadas/s do Sunshine para ~20/s sem pará-lo. Precisa de root (`CAP_SYS_NICE`; confirmado: sem root dá "Operação não permitida"). Validar: acordadas antes/depois, e conexão do Moonlight continua < 1 s. Risco: timers atrasam até 50 ms (só em Away; o stream sai do Away).
 2. **BIOS (feito por você, não por software):** ErP Ready, Package C State Limit = C10/Auto, ASPM nativo (PCH/DMI). Medir antes/depois.

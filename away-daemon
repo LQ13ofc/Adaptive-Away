@@ -270,7 +270,14 @@ class Daemon:
         else:
             if self.screen.any_on() and (self.entered_by == "external" or time.time() - self.enter_ts > self.cfg["wake_grace"]):
                 self.leave("monitor aceso"); return
-        if self.cfg["sunshine_wake"] and not streaming and self.sunshine_clients() - self.sun_seen:
+        if self.cfg["sunshine_wake"] and not streaming:
+            cl = self.sunshine_clients()
+            # sessao pausada (portas abertas, cliente fora): o Moonlight do celular fica consultando o PC; isso nao e alguem querendo jogar.
+            # Nao acorda: se o stream voltar, o ramo "streaming" abaixo acende a tela
+            if self.sun_ports(): self.sun_seen |= cl; cl = set()
+            new = cl - self.sun_seen
+        else: new = set()
+        if new:
             self.sun_wake = self.sun_last = time.time(); self.sun_streamed = False; self.leave("cliente Moonlight conectando (acende o monitor antes da captura)", light=True); return
         if streaming:       # o stream precisa do monitor fisico aceso (captura KMS)
             self.sun_wake = self.sun_last = time.time(); self.sun_streamed = True      # quando o stream acabar, volta ao Away (apaga a tela)

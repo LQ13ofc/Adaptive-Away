@@ -78,6 +78,8 @@ class Daemon:
         continuam abertas. O ultimo evento do log decide: CLIENT CONNECTED = transmitindo; CLIENT DISCONNECTED ou Ping Timeout = pausado.
         Sem nenhum evento no log (rotacionado/ausente) vale as portas."""
         try:
+            st = os.stat(SUNLOG); key = (st.st_mtime_ns, st.st_size)
+            if getattr(self, "_sl_key", None) == key: return self._sl_val     # log nao mudou: nao rele 64 KB a cada tick
             with open(SUNLOG, "rb") as f:
                 f.seek(0, 2); f.seek(max(0, f.tell() - 65536)); tail = f.read().decode(errors="ignore")
         except OSError: return True
@@ -85,7 +87,8 @@ class Daemon:
         for l in tail.splitlines():
             if "CLIENT CONNECTED" in l: state = True
             elif "CLIENT DISCONNECTED" in l or "Ping Timeout" in l: state = False
-        return True if state is None else state
+        self._sl_key, self._sl_val = key, True if state is None else state
+        return self._sl_val
     def _flag_streaming(self):      # reserva (sem ss): marca + sunshine vivo
         try: age = time.time() - os.stat(F_STREAM).st_mtime
         except OSError: return False

@@ -135,6 +135,17 @@ n = len(gcl); ag.apply_profile("game", prof, ["gs.scope", "nat.scope"]); check("
 ag.restore("performance"); check("gamescope: ao sair do Away volta o fps livre (0)", ("env", "GAMESCOPE_WAYLAND_DISPLAY=gamescope-7", "gamescopectl", "debug_set_fps_limit", "0") in gcl and not ag.gs_limited)
 gp.kill(); np_.kill(); shutil.rmtree(GS); AM.CGROOT = "/sys/fs/cgroup"
 
+# ---- WAYLAND_DISPLAY ausente (daemon subiu antes do Plasma) ou velho (KWin reiniciou): recupera
+import aaway.screen as SM
+RT = tempfile.mkdtemp(); open(f"{RT}/wayland-1", "w").close(); open(f"{RT}/wayland-1.lock", "w").close()
+_old = {k: os.environ.get(k) for k in ("XDG_RUNTIME_DIR", "WAYLAND_DISPLAY", "DISPLAY")}
+os.environ["XDG_RUNTIME_DIR"] = RT; os.environ.pop("WAYLAND_DISPLAY", None); os.environ.pop("DISPLAY", None)
+SM.session_env(show=lambda: "DISPLAY=:0\nWAYLAND_DISPLAY=wayland-1\n"); check("session_env: pega do systemd --user", os.environ.get("WAYLAND_DISPLAY") == "wayland-1" and os.environ.get("DISPLAY") == ":0")
+os.environ["WAYLAND_DISPLAY"] = "wayland-0"; SM.session_env(show=lambda: ""); check("session_env: socket velho troca pelo existente (sem .lock)", os.environ["WAYLAND_DISPLAY"] == "wayland-1")
+for k, v in _old.items():
+    if v is None: os.environ.pop(k, None)
+    else: os.environ[k] = v
+
 # ---- Sampler com /proc estranho
 P = tempfile.mkdtemp(); os.makedirs(f"{P}/net")
 open(f"{P}/stat", "w").write("cpu  1 2 3 4 5 6 7 8\ncpu0 1 2\ncpu1 a b c d e f g h\ncpu2 10 0 10 100 0 0 0 0\n")

@@ -1,7 +1,24 @@
 """Controle do monitor: apagar/acender. Metodos: dpms (padrao) ou disable-output (so com monitor virtual)."""
 import json, os, subprocess
 
+def session_env(show=None):
+    """Garante WAYLAND_DISPLAY valido. O daemon pode subir no boot antes do Plasma exportar a variavel (ou o KWin reinicia
+    e troca wayland-0 por wayland-1); sem ela o kscreen-doctor cai no X11 e morre, e a tela nao apaga."""
+    rt = os.environ.get("XDG_RUNTIME_DIR") or f"/run/user/{os.getuid()}"
+    ok = lambda w: bool(w) and os.path.exists(os.path.join(rt, w))
+    if ok(os.environ.get("WAYLAND_DISPLAY")): return
+    try: out = show() if show else subprocess.run(["systemctl", "--user", "show-environment"], capture_output=True, text=True, timeout=5).stdout
+    except (OSError, subprocess.TimeoutExpired): out = ""
+    env = dict(l.split("=", 1) for l in out.splitlines() if "=" in l)
+    w = env.get("WAYLAND_DISPLAY")
+    if not ok(w):        # sem gerenciador: o socket mais novo
+        socks = sorted((f for f in os.listdir(rt) if f.startswith("wayland-") and not f.endswith(".lock")), key=lambda f: os.path.getmtime(os.path.join(rt, f)), reverse=True) if os.path.isdir(rt) else []
+        w = socks[0] if socks else None
+    if ok(w): os.environ["WAYLAND_DISPLAY"] = w
+    if env.get("DISPLAY") and not os.environ.get("DISPLAY"): os.environ["DISPLAY"] = env["DISPLAY"]
+
 def run(*a, timeout=15):
+    if a and a[0] == "kscreen-doctor": session_env()
     try: return subprocess.run(a, capture_output=True, text=True, timeout=timeout)
     except (OSError, subprocess.TimeoutExpired) as e: return subprocess.CompletedProcess(a, 1, "", str(e))
 

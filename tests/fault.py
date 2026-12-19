@@ -31,6 +31,8 @@ def fake(*a, timeout=15):
         if a[1] == "get": return CP(a, 0, STATE["ppd"] + "\n", "")
         STATE["ppd"] = a[2]; return CP(a, 0, "", "")
     return CP(a, 1, "", "")
+# bloqueios de tempo zerados nos testes antigos (trocas instantaneas de proposito); o teste 25 liga cada um
+M.C.DEFAULTS["min_away"] = M.C.DEFAULTS["min_normal"] = 0.0; M.Daemon.LOOP_MAX = 999
 def new():
     d = M.Daemon(); d.act.run = fake; d.screen.run = fake; d.act._root_ok = True
     d.act.root = lambda *a: True
@@ -228,5 +230,23 @@ d.tick(); check("24 presa 3 checagens: destrava (gpu-low, gpu-auto)", RC == [("g
 RC.clear(); gpu(20, 800); d.tick(); d.tick(); d.tick(); check("24 clock baixo com GPU ociosa (normal): nao mexe", RC == [])
 gpu(99, 800); d.left_ts -= 61; d.tick(); d.tick(); d.tick(); check("24 depois de 60 s da saida: nao vigia mais", RC == [])
 import shutil; shutil.rmtree(f"{T}/drm/card9")
+
+# 25 bloqueios de tempo: sair/Moonlight/stream esperam o minimo do Away; entrar espera o minimo do normal; freio de loop; emergencia nunca espera
+cleanup(); json.dump({"min_away": 5, "min_normal": 5}, open(f"{T}/cfg.json", "w")); d = new(); heartbeat(); d.sunshine_clients = lambda: set()
+d.pending = "enter"; d.tick(); d.pending = "leave"; d.tick(); check("25 away leave aos 0 s: guardado (segue em Away)", d.mode == "away" and d._held == "leave")
+d.enter_ts -= 6; d.tick(); check("25 ...executado quando passa o minimo", d.mode == "normal")
+d.pending = "enter"; d.tick(); check("25 away enter logo depois de sair: guardado", d.mode == "normal" and d._held_enter)
+d.left_ts -= 6; d.tick(); check("25 ...executado quando passa o minimo do normal", d.mode == "away")
+open(f"{PN}/udp", "w").write(H + "   1: 00000000:BB7E 00000000:0000 07 0:0 0:0 0 1000 0 1\n"); LOGF("CLIENT CONNECTED")
+d.tick(); check("25 stream nos primeiros 5 s: espera", d.mode == "away")
+d.enter_ts -= 6; d.tick(); check("25 ...e acende quando o minimo passa", d.mode == "normal")
+open(f"{PN}/udp", "w").write(H); os.path.exists(M.SUNLOG) and os.remove(M.SUNLOG)
+d.left_ts -= 6; d.sun_wake = 0; d.pending = "enter"; d.tick(); d.pending = "emergency"; d.tick(); check("25 emergencia nunca espera", d.mode == "normal")
+M.Daemon.LOOP_MAX = 4; d2 = new(); d2.cfg["min_normal"] = 0; n = 0
+for _ in range(6):
+    d2.enter("sunshine ocioso"); n += d2.mode == "away"; d2.leave("x"); d2.left_ts -= 10
+check("25 freio de loop: no maximo 4 entradas automaticas em 60 s", n == 4, str(n))
+d2.enter("command"); check("25 ...pedido do usuario passa pelo freio", d2.mode == "away")
+M.Daemon.LOOP_MAX = 999
 
 print("\nFALHAS:", fails if fails else "nenhuma"); sys.exit(1 if fails else 0)

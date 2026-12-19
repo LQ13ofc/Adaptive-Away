@@ -26,6 +26,8 @@ DEFAULTS = {
     "enter_delay": 20,               # s com a tela apagada POR FORA antes de entrar em Away
     "cooldown": 30,                  # s de carga menor antes de baixar de perfil
     "wake_only_physical": True,      # sai do Away so por teclado/mouse/controle fisico (precisa do helper)
+    "min_away": 5.0,                 # s minimos em Away: sair, Moonlight e stream esperam (pedido guardado, nao perdido); emergencia nao espera
+    "min_normal": 5.0,               # s minimos fora do Away antes de entrar de novo (pedido guardado)
     "wake_grace": 10.0,              # s ignorados logo apos entrar (o clique em Suspender e a mao no mouse nao podem acordar)
     "sunshine_wake": True,           # Away: cliente Moonlight conectando acende o monitor ANTES do Sunshine testar a captura
     "sunshine_idle": 60.0,           # s com a tela acesa pelo Moonlight aberto, sem stream, antes de voltar ao Away
@@ -87,7 +89,7 @@ def sanitize(cfg):
         if not (p.get("turbo") is None or isinstance(p.get("turbo"), bool)): p["turbo"] = None
         if p.get("cpu_quota") and not re.fullmatch(r"\d{1,4}%", str(p["cpu_quota"])): p["cpu_quota"] = "100%"
     D = DEFAULTS
-    for k, lo, hi in (("auto_enter_minutes", 0, 1440), ("enter_delay", 1, 3600), ("cooldown", 1, 3600), ("wake_grace", 0, 30), ("sunshine_idle", 10, 3600), ("sunshine_end", 1, 600)):
+    for k, lo, hi in (("auto_enter_minutes", 0, 1440), ("enter_delay", 1, 3600), ("cooldown", 1, 3600), ("wake_grace", 0, 30), ("min_away", 0, 60), ("min_normal", 0, 60), ("sunshine_idle", 10, 3600), ("sunshine_end", 1, 600)):
         cfg[k] = _num(cfg.get(k), D[k], lo, hi)
     for k, dv in D["thresholds"].items():
         cpu = k.endswith(("_core", "_avg")); cfg["thresholds"][k] = _num(cfg["thresholds"].get(k), dv, 1 if cpu or k.endswith("_gpu") else 0, 100 if cpu or k.endswith("_gpu") else 1e7)

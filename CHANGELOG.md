@@ -18,6 +18,8 @@
 
 - Compatível com qualquer jogo/launcher: detecção por processo (não por unidade), `fdinfo` de qualquer driver (AMD, Intel), gamescope e desktop excluídos; jogo leve que oscila perto de 0% de GPU segue sendo varrido; a volta devolve todos os processos do jogo e recria o scope de origem se ele sumiu.
 
+- Bloqueios de tempo: mínimo de 5 s em Away e fora dele (pedidos guardados, não perdidos), freio de loop (4 entradas automáticas em 60 s), emergência ignora tudo.
+
 ## 1.1.0 (2026-12-19)
 **Removido**
 - Monitor virtual e o modo `disable-output`: a tela agora é só por DPMS. A chave `screen_off_method` é ignorada. Quem usou `stage-virtual on` na 1.0.0: `sudo ./away-root stage-virtual off` e reinicie (o `uninstall` também limpa).

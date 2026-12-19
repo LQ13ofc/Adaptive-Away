@@ -65,7 +65,7 @@ class Daemon:
         self.low_since, self.off_since, self.last_reoff = 0.0, 0.0, 0.0
         self.sun_seen, self.sun_wake, self.sun_last, self.sun_streamed, self.last_slack, self.sun_conn = set(), 0.0, 0.0, False, 0.0, 0.0
         self.resume, self.resume_until = set(), 0.0
-        self.left_ts, self._stuck = 0.0, 0
+        self.left_ts, self._stuck, self._held, self._held_enter, self._trans, self._cool_until = 0.0, 0, "", False, [], 0.0
         self.sig, self.pending, self._gpu_seen, self._games, self._scan, self._scan_t, self._cl_t = {}, "", False, [], ({}, {}), 0.0, 0.0
         self._it, self._inh = 0.0, False
         for f in (F_SOCK, F_CMD):        # comando velho gravado com o daemon parado nao pode disparar ao subir
@@ -175,8 +175,21 @@ class Daemon:
         tmp = F_STATUS + ".tmp"; open(tmp, "w").write(json.dumps(st)); os.replace(tmp, F_STATUS)
 
     # ---------- entrar / sair ----------
+    LOOP_MAX = 4      # entradas automaticas em 60 s antes do freio de loop
+    def locked_away(self): return self.mode == "away" and time.time() - self.enter_ts < self.cfg["min_away"]
+    def locked_normal(self): return time.time() - self.left_ts < self.cfg["min_normal"]
+
     def enter(self, by):
         if self.mode == "away": return
+        now = time.time()
+        if by != "command":
+            # bloqueios contra trocas rapidas: entrada automatica espera o minimo do modo normal e o freio de loop
+            if self.locked_normal(): return
+            self._trans = [t for t in self._trans if now - t < 60]
+            if now < self._cool_until or len(self._trans) >= self.LOOP_MAX:
+                if now >= self._cool_until: self._cool_until = now + 60; log("muitas entradas automaticas em 60 s: Away automatico pausado 60 s (protecao contra loop)")
+                return
+            self._trans.append(now)
         orig = self.act.ppd_get() or "performance"      # sem powerprofilesctl: valor seguro para a volta
         open(F_ORIG, "w").write(orig)
         self.mode, self.entered_by, self.enter_ts, self.profile, self.low_since = "away", by, time.time(), None, 0.0
@@ -258,7 +271,13 @@ class Daemon:
         try: cmd = cmd or open(F_CMD).read().strip(); os.remove(F_CMD)   # arquivo = compatibilidade (testes, scripts)
         except OSError: pass
         if cmd == "reload": self.cfg, self.cfg_t = C.load(log=log), C.mtime(); self.gpu = GpuClients(self.cfg["game_deny"])
-        if cmd in ("emergency", "leave"): self.leave(cmd); return
+        if cmd == "emergency": self._held, self._held_enter = "", False; self.leave(cmd); return       # emergencia nunca espera
+        if cmd == "leave":
+            self._held_enter = False
+            if self.locked_away():
+                if self._held != "leave": log(f"pedido de sair guardado: o Away fica no minimo {self.cfg['min_away']:.0f} s")
+                self._held = "leave"
+            else: self._held = ""; self.leave(cmd); return
         if not self.cfg["enabled"]: self.leave("desativado"); return
         streaming = self.streaming()
         last_input = read_float(F_INPUT)
@@ -273,6 +292,10 @@ class Daemon:
 
         if self.mode == "normal":
             if time.time() - self.left_ts < 60: self.gpu_unstick()
+            if self._held_enter and not self.locked_normal(): self._held_enter = False; cmd = "enter"      # pedido guardado: agora pode
+            if cmd == "enter" and self.locked_normal():
+                if not self._held_enter: log(f"pedido de Away guardado: o modo normal fica no minimo {self.cfg['min_normal']:.0f} s")
+                self._held_enter = True; cmd = ""
             if cmd == "enter":
                 if streaming:       # apagar a tela com alguem transmitindo faria acender e apagar em loop: entra quando o stream terminar
                     self.sun_wake = self.sun_last = time.time(); self.sun_streamed = True; log("stream ativo: o Away entra quando ele terminar"); return
@@ -297,6 +320,8 @@ class Daemon:
         if self.resume: self.resume_players()
         if self.cfg["timer_slack"] and time.time() - self.last_slack > 120:      # processos/threads novos tambem ganham a folga
             self.last_slack = time.time(); self.act.root("slack")
+        locked = self.locked_away()
+        if self._held == "leave" and not locked: self._held = ""; self.leave("leave (guardado ate o minimo do Away)"); return
         phys_wake = self.cfg["wake_only_physical"] and self.helper_ok() and self.entered_by != "external"
         if phys_wake:
             if last_input > self.enter_ts + self.cfg["wake_grace"]: self.leave(f"input fisico, resposta em {time.time() - last_input:.1f} s"); return
@@ -307,10 +332,12 @@ class Daemon:
             if self.screen.any_on() and (self.entered_by == "external" or time.time() - self.enter_ts > self.cfg["wake_grace"]):
                 self.leave("monitor aceso"); return
         # so o app sendo ABERTO acorda: com ele ja aberto quando o Away foi pedido, as consultas seguidas nao desfazem o pedido
-        if app_opened and not streaming:
-            self.sun_wake = self.sun_last = time.time(); self.sun_streamed = False; self.leave("cliente Moonlight conectando (acende o monitor antes da captura)", light=True); return
-        if streaming:       # o stream precisa do monitor fisico aceso (captura KMS)
-            self.sun_wake = self.sun_last = time.time(); self.sun_streamed = True      # quando o stream acabar, volta ao Away (apaga a tela)
+        app = app_opened or (self._held == "app" and not locked)
+        if app and locked: self._held = self._held or "app"; app = False       # Moonlight abriu cedo demais: acorda quando o minimo passar
+        if app and not streaming:
+            self._held = ""; self.sun_wake = self.sun_last = time.time(); self.sun_streamed = False; self.leave("cliente Moonlight conectando (acende o monitor antes da captura)", light=True); return
+        if streaming and not locked:       # o stream precisa do monitor fisico aceso (captura KMS)
+            self._held = ""; self.sun_wake = self.sun_last = time.time(); self.sun_streamed = True      # quando o stream acabar, volta ao Away (apaga a tela)
             self.leave("stream", light=True); return
 
         self.sig = self.sampler.sample(); sig = self.sig
@@ -363,7 +390,7 @@ class Daemon:
             # logo apos entrar o tick e curto: um toque durante a folga (wake_grace) nao pode esperar 2 s para ser notado
             fast = self.mode == "away" and time.time() - self.enter_ts < self.cfg["wake_grace"] + 1
             sun_poll = self.sun_wake and self.cfg["sunshine_wake"]      # acordado pelo Moonlight: olha o fim do stream a cada 1 s
-            r, _, _ = select.select([self.sock], [], [], (0.1 if time.time() - self.enter_ts < 2 else 0.3) if fast else 1 if sun_poll else 2 if self.mode == "away" else 4)
+            r, _, _ = select.select([self.sock], [], [], 0.5 if (self._held or self._held_enter) else (0.1 if time.time() - self.enter_ts < 2 else 0.3) if fast else 1 if sun_poll else 2 if self.mode == "away" else 4)
             if r:
                 got = []
                 try:

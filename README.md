@@ -93,9 +93,12 @@ Mede a CPU e a RAM pelo RAPL (exato) e a GPU pelo sensor da placa; o resto do PC
 
 ## Testes (sem root, monitor e sysfs falsos, com falhas injetadas)
 ```bash
-python3 tests/unit.py && python3 tests/fault.py
-python3 tests/input-e2e.py && bash tests/tune.sh && bash tests/root-dry.sh && bash tests/sunshine.sh && bash tests/itest-virtual.sh
+python3 tests/unit.py && python3 tests/fault.py && python3 tests/fuzz-config.py 1
+python3 tests/input-e2e.py && bash tests/tune.sh && bash tests/root-dry.sh && bash tests/sunshine.sh
+bash tests/itest-virtual.sh && bash tests/suspend.sh && bash tests/stream.sh
 ```
-Medido: o limite de CPU (`CPUQuota`) escala o fps de uma carga limitada por CPU de forma linear (glxgears sem vsync: 22 mil fps sem limite, 10 mil a 50%, 3,9 mil a 20%). O fps de um jogo real depende de quantas threads ele usa: ajuste `cpu_quota` do perfil `game`.
-Verificado no hardware real (CachyOS, KDE Wayland, RX 6600): ciclo `away enter` / `away leave` pelo método DPMS: monitor apaga, perfil vira Repouso, e tudo volta (monitor aceso, perfil de energia original).
-Não verificado em hardware real: monitor virtual com o Sunshine, `away-input` lendo `/dev/input` reais como root, consumo em watts.
+No sistema real (manuais, o monitor pisca; não toque no PC): `bash tests/real-stress.sh` (ciclos, corridas, jogo na GPU, `kill -9`, custo do daemon), `bash tests/real-workload.sh` (disco, TCP, CPU, ping e Sunshine durante o Away), `bash tests/real-efficiency.sh` (carga pesada e proxies de economia).
+
+Medido no hardware (CachyOS, KDE Wayland, RX 6600, i9-9900K): o limite de CPU escala o fps de forma linear (glxgears sem vsync: 22 mil fps sem limite, 2,7 mil com os freios do perfil `game`, 950 com o ciclo de congelamento); cargas de fundo em Away rodam a cerca de 100% do normal; carga pesada em Away leva 1,33x o tempo normal; daemon em normal usa ~14 MB e ~15 acordadas por minuto; o `away power` estimou ~47 W normal e ~43 W em Away (estimativa, sem medidor de tomada).
+Verificado ao vivo: entrar/sair por DPMS, saída por input físico (0,7 s), troca de suspensão, botão Suspender chamando o Away, conexão nova do Moonlight acendendo a tela (0,1 s), e o fim de uma sessão do Sunshine (`Ping Timeout`) devolvendo ao Away em 2 s.
+Não verificado: consumo real em watts (só estimativa), jogo real (só `glxgears`) sob o limitador de fps, o vídeo do YouTube durante o Suspender (retomada de players MPRIS), e o monitor virtual (descartado em favor do fluxo simples).

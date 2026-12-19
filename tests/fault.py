@@ -200,4 +200,17 @@ d.pending = "leave"; d.tick(); check("19 away leave manual", d.mode == "normal")
 d.sun_wake = time.time() - 100; d.sun_streamed = True; d.pending = "leave"; d.tick(); d.tick()
 check("19 away leave manual cancela o retorno automatico ao Away", d.mode == "normal" and d.sun_wake == 0, f"{d.mode} {d.sun_wake}")
 
+# 20 players MPRIS: o que tocava e o KDE pausou ao suspender volta a tocar; o que o usuario pausou antes nao
+PL = {"org.mpris.MediaPlayer2.brave": '"Playing"', "org.mpris.MediaPlayer2.spotify": '"Paused"'}; PCALLS = []
+def fmpris(*a):
+    if a[0] == "list": return "".join(f"{n} 123 x user :1.5 - -\n" for n in PL) + "org.freedesktop.DBus 1 x\n"
+    if a[0] == "get-property": return f"s {PL[a[1]]}\n"
+    if a[0] == "call": PCALLS.append(a[1]); PL[a[1]] = '"Playing"'; return ""
+    return ""
+cleanup(); json.dump({"screen_off_method": "dpms"}, open(f"{T}/cfg.json", "w")); d = new(); heartbeat(); d.mpris = fmpris; d.sunshine_clients = lambda: set()
+check("20 so conta player que esta tocando", d.players_playing() == {"org.mpris.MediaPlayer2.brave"})
+d.pending = "enter"; d.tick(); PL["org.mpris.MediaPlayer2.brave"] = '"Paused"'; d.tick()
+check("20 player pausado pelo KDE e retomado; o pausado pelo usuario nao", PCALLS == ["org.mpris.MediaPlayer2.brave"], str(PCALLS))
+d.tick(); check("20 nao retoma duas vezes", PCALLS == ["org.mpris.MediaPlayer2.brave"])
+
 print("\nFALHAS:", fails if fails else "nenhuma"); sys.exit(1 if fails else 0)

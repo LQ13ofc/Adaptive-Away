@@ -17,7 +17,7 @@ elif cmd == "status":
     if time.time() - s.get("ts", 0) > 20: print("daemon parado (status velho)"); sys.exit(1)
     print(f"modo: {s['mode']}" + (f" ({s['entered_by']}, perfil {s['profile']})" if s["mode"] == "away" else ""))
     print(f"input fisico (helper): {'ativo' if s['helper'] else 'nao instalado'} | ajustes de root: {'sim' if s['have_root'] else 'nao'} | metodo: {s['method']}")
-    print("sinais:", s["signals"] or "-"); print("jogo limitado:", s["throttled"] or "-")
+    print("sinais:", s["signals"] or "-"); print("jogo limitado:", s["throttled"] or "-"); print("sunshine:", s.get("sunshine", "-"))
 elif cmd == "power":
     secs = float(sys.argv[2]) if len(sys.argv) > 2 else 20.0
     tune = os.environ.get("AWAY_TUNE", "/usr/local/lib/adaptive-away/away-tune")

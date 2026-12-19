@@ -6,7 +6,7 @@ Testado no CachyOS com KDE Plasma 6 (Wayland), RX 6600 como GPU principal e i9-9
 
 ## Requisitos
 - Linux com systemd, KDE Plasma (`kscreen-doctor`, do pacote `kscreen`), `power-profiles-daemon`, python 3, `sudo`, `procps` (`pgrep`), `util-linux` (`logger`).
-- Opcional: Sunshine (integração de stream), bootloader Limine (monitor virtual).
+- Opcional: Sunshine (integração de stream), gamescope (limite de fps de jogo no Away).
 
 ## Instalação
 ```bash
@@ -24,10 +24,9 @@ sudo ~/adaptive-away/away-root install
 ```
 Depois de um `git pull` que mude `away-tune`, `away-input`, `away-boot` ou `away-root`, rode o `install` de novo: esses scripts são copiados para `/usr/local/lib/adaptive-away`.
 
-3. **Opcional, vale após reiniciar:**
+3. **Opcional:**
 ```bash
 sudo ~/adaptive-away/away-root stage-suspend away     # o botão Suspender do KDE passa a entrar no Away (aplica na hora); volte com: original
-sudo ~/adaptive-away/away-root stage-virtual on       # monitor virtual (Limine) para o Sunshine
 away sunshine on                                      # integra o Sunshine; reinicie o Sunshine depois
 ```
 
@@ -45,7 +44,6 @@ Configuração em `~/.config/adaptive-away/config.json` (recarrega sozinha). Cam
 
 | Chave | Padrão | O que faz |
 |---|---|---|
-| `screen_off_method` | `dpms` | `dpms` apaga o monitor; `disable-output` desativa a saída |
 | `wake_grace` | 10 | s após entrar em que input físico é ignorado (clique em Suspender) |
 | `auto_enter_minutes` | 0 | entra sozinho após N min sem input (0 = desligado) |
 | `enter_delay` | 20 | s de tela apagada por fora até entrar em Away |
@@ -75,7 +73,7 @@ Configuração em `~/.config/adaptive-away/config.json` (recarrega sozinha). Cam
 | Input físico depois da pausa | fica acordado; não volta sozinho |
 
 ## Sunshine com a tela apagada
-Log lido em `~/.config/sunshine/sunshine.log` ou, no Flatpak, `~/.var/app/dev.lizardbyte.app.Sunshine/config/sunshine/sunshine.log`. Regra simples: em Away, uma conexão nova do Moonlight (portas 47984/47989 do Sunshine) **acende a tela** na hora (0,1 s medido); quando o stream termina (as portas UDP 47998-48000 do Sunshine fecham), a tela **apaga 5 s depois** (`sunshine_end`) e o PC volta ao Away. Se o cliente só consultou e não transmitiu, volta ao Away em 60 s (`sunshine_idle`). Se alguém sentou (input físico), a tela fica acesa. Por quê: o Sunshine testa a captura da tela no pedido de iniciar, **antes** de rodar o `away-stream`, e o app "Desktop" continua rodando depois que o cliente sai (o `undo` quase nunca roda); por isso o stream é detectado pela sessão real e não pela marca. O monitor virtual (`stage-virtual`) é opcional e não é recomendado: sem ele o fluxo acima basta.
+Log lido em `~/.config/sunshine/sunshine.log` ou, no Flatpak, `~/.var/app/dev.lizardbyte.app.Sunshine/config/sunshine/sunshine.log`. Regra simples: em Away, uma conexão nova do Moonlight (portas 47984/47989 do Sunshine) **acende a tela** na hora (0,1 s medido); quando o stream termina (as portas UDP 47998-48000 do Sunshine fecham), a tela **apaga 5 s depois** (`sunshine_end`) e o PC volta ao Away. Se o cliente só consultou e não transmitiu, volta ao Away em 60 s (`sunshine_idle`). Se alguém sentou (input físico), a tela fica acesa. Por quê: o Sunshine testa a captura da tela no pedido de iniciar, **antes** de rodar o `away-stream`, e o app "Desktop" continua rodando depois que o cliente sai (o `undo` quase nunca roda); por isso o stream é detectado pela sessão real e não pela marca.
 
 ## Jogo aberto com a tela apagada (sem stream)
 Jogo dentro do gamescope: o limite vem do próprio gamescope (`gamescopectl debug_set_fps_limit`, 15 fps), sem congelamento. Limite: ao sair do Away o fps volta a livre (0); um limite seu no gamescope precisa ser refeito.
@@ -84,6 +82,9 @@ Roda devagar de propósito, só em Away e nunca durante stream. Quatro freios so
 ## Pesquisa de economia (11 agentes, conclusões)
 Já aplicado: SATA DIPM, runtime PM (exceto USB/rede/GPU/áudio), `dirty_writeback`/`dirty_expire`/`stat_interval` maiores, ASPM opcional (`away-tune aspm`), perfil de energia + sem turbo, limite de GPU em jogo. Descartado de propósito: Wi-Fi power save (latência de SSH/stream, ganho ~0,3 W), runtime PM em USB/teclado, `max_cstate` (deep C-states já ativos e é o que mais economiza), pausar `kwin`/`plasmashell`/Sunshine. Sem ganho comprovado no seu hardware: trocar cgroup.freeze por limite de fps do jogo (gamescope) — fica como ideia. Maior alavanca restante é a BIOS (ErP Ready, Package C State Limit, ASPM) e medir com tomada inteligente; sem medidor, todo número de watts é estimativa.
 
+## Mais economia pela BIOS
+Na ASUS Z390-F o limite de C-state de pacote vinha em C0/C1 (o processador inteiro nunca dormia). Em Advanced > CPU Configuration > CPU Power Management: **Package C State Limit = C10**, Intel C-States e Enhanced C-states ligados. Confira com `sudo turbostat --quiet --Summary --show Pkg%pc2,Pkg%pc6,Pk%pc10,PkgWatt --interval 20 --num_iterations 1`. Com a RX 6600 o pacote chega a PC2 (66-80% do tempo) e não passa disso: o link PCIe da placa não aceita L1.
+
 ## Consumo (`away power [segundos]`)
 Mede a CPU e a RAM pelo RAPL (exato) e a GPU pelo sensor da placa; o resto do PC (placa, SSDs, ventoinhas) e a eficiência da fonte vêm de `power_model` no `config.json` (valores estimados, não medidos). Neste PC, parado: normal CPU 7,4 W, Away 4,0 W (RAM 1,6 W e GPU 5 W iguais). Estimativa da tomada: cerca de 47 W normal contra 43 W em Away. O ganho real fica na CPU, e o total só é preciso com um medidor de tomada.
 
@@ -91,8 +92,8 @@ Mede a CPU e a RAM pelo RAPL (exato) e a GPU pelo sensor da placa; o resto do PC
 - `away-daemon` (serviço de usuário): escolhe o perfil pela carga (CPU, rede, disco, GPU por aplicativo) com histerese; aplica perfil de energia, turbo, frequência máxima, nível da GPU e limite de CPU para jogos.
 - `away-input` (root): vigia só dispositivos físicos. Ignora virtuais (libvirtualhid do Sunshine), sensores e deriva de analógico. Se morrer, o daemon percebe (batimento de 5 s) e deixa de depender dele.
 - `away-tune` (root, via sudo restrito): ajustes reversíveis; nunca toca em rede, entrada, USB, nvme nem amdgpu.
-- `away-root`: instala/remove; agenda troca da suspensão e do monitor virtual, que só valem após reiniciar.
-- `away-stream`: hook do Sunshine; usa o monitor virtual se existir, senão acende o físico.
+- `away-root`: instala/remove e troca o que o botão Suspender faz (`stage-suspend`).
+- `away-stream`: hook do Sunshine; acende o monitor para a captura e apaga de novo depois, se ninguém sentou no PC.
 
 ## O que aprendi com o suspender original
 - Fluxo: o PowerDevil (KDE) trata as teclas Power/Sleep e chama o logind; este avisa quem tem trava de sleep (NetworkManager, UPower, KWin) e só então `systemd-suspend` põe o PC em S3 (`/sys/power/state=mem`, `mem_sleep=deep`). Fontes de acordar: USB (`XHC`), LAN (`GLAN`), PCIe.
@@ -102,7 +103,7 @@ Mede a CPU e a RAM pelo RAPL (exato) e a GPU pelo sensor da placa; o resto do PC
 
 ## Desfazer
 - `away emergency` restaura na hora. `away off` para o daemon.
-- `sudo ~/adaptive-away/away-root uninstall`: reverte os ajustes, o Limine e a suspensão e remove tudo. Se não conseguir reverter, aborta sem remover nada.
+- `sudo ~/adaptive-away/away-root uninstall`: reverte os ajustes e a suspensão e remove tudo. Se não conseguir reverter, aborta sem remover nada.
 - Se o daemon cair com o monitor físico desativado, o estado fica em disco e a tela volta ao reiniciar o serviço.
 
 ## Decisões
@@ -113,10 +114,10 @@ Mede a CPU e a RAM pelo RAPL (exato) e a GPU pelo sensor da placa; o resto do PC
 ```bash
 python3 tests/unit.py && python3 tests/fault.py && python3 tests/fuzz-config.py 1
 python3 tests/input-e2e.py && bash tests/tune.sh && bash tests/root-dry.sh && bash tests/sunshine.sh
-bash tests/itest-virtual.sh && bash tests/suspend.sh && bash tests/stream.sh
+bash tests/itest.sh && bash tests/suspend.sh && bash tests/stream.sh
 ```
 No sistema real (manuais, o monitor pisca; não toque no PC): `bash tests/real-stress.sh` (ciclos, corridas, jogo na GPU, `kill -9`, custo do daemon), `bash tests/real-workload.sh` (disco, TCP, CPU, ping e Sunshine durante o Away), `bash tests/real-efficiency.sh` (carga pesada e proxies de economia).
 
 Medido no hardware (CachyOS, KDE Wayland, RX 6600, i9-9900K): o limite de CPU escala o fps de forma linear (glxgears sem vsync: 22 mil fps sem limite, 2,7 mil com os freios do perfil `game`, 950 com o ciclo de congelamento); cargas de fundo em Away rodam a cerca de 100% do normal; carga pesada em Away leva 1,33x o tempo normal; daemon em normal usa ~14 MB e ~15 acordadas por minuto; o `away power` estimou ~47 W normal e ~43 W em Away (estimativa, sem medidor de tomada).
 Verificado ao vivo: entrar/sair por DPMS, saída por input físico (0,7 s), troca de suspensão, botão Suspender chamando o Away, conexão nova do Moonlight acendendo a tela (0,1 s), e o fim de uma sessão do Sunshine (`Ping Timeout`) devolvendo ao Away em 2 s.
-Não verificado: consumo real em watts (só estimativa), jogo real (só `glxgears`) sob o limitador de fps, o vídeo do YouTube durante o Suspender (retomada de players MPRIS), e o monitor virtual (descartado em favor do fluxo simples).
+Não verificado: consumo real em watts (só estimativa), jogo real (só `glxgears`) sob o limitador de fps, o vídeo do YouTube durante o Suspender (retomada de players MPRIS).

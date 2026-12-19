@@ -6,18 +6,11 @@ RT=${AWAY_RT:-${XDG_RUNTIME_DIR:-/tmp}}; FLAG=$RT/away.stream   # mesma marca qu
 DRM=${DRM_DIR:-/sys/class/drm}
 KS=${KSCREEN:-kscreen-doctor}
 log() { logger -t adaptive-away "$*"; }
-# "apagado" = dpms Off OU saida desabilitada (mesmo criterio do away-watch)
+# "apagado" = dpms Off OU saida desabilitada
 dpms_states() { for c in $DRM/card*-*; do [ "$(cat $c/status 2>/dev/null)" = connected ] || continue
   if [ "$(cat $c/enabled 2>/dev/null)" = disabled ]; then echo Off; else cat $c/dpms; fi; done; }
-# Com monitor virtual (screen_off_method=disable-output) o stream usa a saida virtual: nao acende o monitor fisico.
-CFG=${AWAY_CFG:-$HOME/.config/adaptive-away/config.json}
-virtual=$(python3 -c "import json,sys;c=json.load(open(sys.argv[1]));print(c.get('screen_off_method',''), c.get('virtual_monitor',{}).get('connector','HDMI-A-2'))" "$CFG" 2>/dev/null)
-vcon=${virtual#* }; virtual=${virtual%% *}
-# so conta como virtual se o conector forcado existe no kernel; senao o fisico precisa acender (captura preta e pior que luz)
-[ "$virtual" = disable-output ] && ! grep -qx connected $DRM/card*-"$vcon"/status 2>/dev/null && { log "monitor virtual $vcon ausente: usando o monitor fisico"; virtual=dpms; }
 case "$1" in
 start)
-  if [ "$virtual" = disable-output ]; then echo virtual > "$FLAG"; log "stream iniciado (monitor virtual; fisico continua apagado)"; exit 0; fi
   if dpms_states | grep -q Off; then
     echo woke > "$FLAG"; $KS --dpms on || log "FALHOU kscreen-doctor --dpms on (env da sessao?)"
     for i in $(seq 25); do dpms_states | grep -q Off || break; sleep 0.2; done   # espera ate 5 s
@@ -25,7 +18,7 @@ start)
   else echo plain > "$FLAG"; fi
   log "stream iniciado";;
 stop)
-  woke=$(cat "$FLAG" 2>/dev/null); t0=$(stat -c %Y "$FLAG" 2>/dev/null || echo 0); rm -f "$FLAG"; log "stream encerrado"; [ "$woke" = virtual ] && exit 0
+  woke=$(cat "$FLAG" 2>/dev/null); t0=$(stat -c %Y "$FLAG" 2>/dev/null || echo 0); rm -f "$FLAG"; log "stream encerrado"
   if [ "$woke" = woke ]; then
     # folga: reconexao rapida do cliente nao apaga a tela; novo stream cancela (FLAG volta a existir).
     # Se voce sentou no PC (input fisico depois do inicio do stream), a tela NAO apaga na sua cara.

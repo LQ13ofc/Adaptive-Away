@@ -1,12 +1,11 @@
 #!/bin/bash
-# away-root install|uninstall|status|stage-suspend away|original|stage-virtual on|off   (root)
+# away-root install|uninstall|status|stage-suspend away|original   (root)
 #  install       : copia os helpers para /usr/local/lib (dono root), cria servicos, regra sudo
 #  stage-suspend : AGENDA a troca da suspensao; o servico de boot aplica no proximo reinicio
-#  stage-virtual : AGENDA o monitor virtual (conector forcado via parametro do kernel no Limine); vale apos reiniciar
 # Variavel AAROOT=/dir faz um ensaio (dry-run) sem tocar no sistema.
 R=${AAROOT:-}; LIB=$R/usr/local/lib/adaptive-away; ETC=$R/etc/adaptive-away; VAR=$R/var/lib/adaptive-away
 SRC=$(dirname "$(readlink -f "$0")")
-LIM=$R/etc/default/limine; BEG="# >>> adaptive-away (monitor virtual) >>>"; END="# <<< adaptive-away <<<"
+LIM=$R/etc/default/limine; BEG="# >>> adaptive-away (monitor virtual) >>>"; END="# <<< adaptive-away <<<"   # so para o uninstall limpar sobra da 1.0.0
 say() { echo "$*"; logger -t adaptive-away "away-root: $*" 2>/dev/null; }
 [ -n "$R" ] || [ "$(id -u)" = 0 ] || { echo "rode com sudo (ou pelo app, que pede a senha)"; exit 1; }
 sys() { [ -n "$R" ] && { echo "[dry-run] $*"; return 0; }; "$@"; }
@@ -74,20 +73,9 @@ stage-suspend)
   case "${2:-}" in away|original) ;; *) echo "uso: stage-suspend away|original"; exit 1;; esac
   [ -x "$LIB/away-boot" ] || { echo "instale primeiro"; exit 1; }
   setdesired suspend "$2"; [ -n "$R" ] || "$LIB/away-boot" || { echo "FALHOU ao aplicar a suspensao (veja $VAR/boot.log); nada mudou"; exit 1; }; say "suspensao: $2 (aplicado agora; tambem reaplicado a cada boot)";;
-stage-virtual)
-  case "${2:-}" in on|off) ;; *) echo "uso: stage-virtual on|off [CONECTOR] [MODO]"; exit 1;; esac
-  [ -f "$LIM" ] || { echo "$LIM nao existe (bootloader nao e o Limine?)"; exit 1; }
-  CON=${3:-HDMI-A-2}; MODE=${4:-1920x1080@60}
-  [[ "$CON" =~ ^[A-Za-z0-9-]+$ && "$MODE" =~ ^[0-9]+x[0-9]+(@[0-9]+)?$ ]] || { echo "conector/modo invalido"; exit 1; }
-  mkdir -p "$VAR"; [ -f "$VAR/limine.default.bak" ] || cp -a "$LIM" "$VAR/limine.default.bak"
-  cp -a "$LIM" "$VAR/limine.default.prev"
-  limine_clean || { cp -a "$VAR/limine.default.prev" "$LIM"; exit 1; }
-  if [ "$2" = on ]; then printf '%s\nKERNEL_CMDLINE[default]+=" video=%s:%se"\n%s\n' "$BEG" "$CON" "$MODE" "$END" >> "$LIM" || { cp -a "$VAR/limine.default.prev" "$LIM"; echo "falha ao gravar $LIM; restaurado"; exit 1; }; fi
-  if sys limine-update; then setdesired virtual "$2"; say "monitor virtual agendado: $2 $CON $MODE (vale apos reiniciar)"
-  else cp -a "$VAR/limine.default.prev" "$LIM"; sys limine-update; echo "limine-update falhou; configuracao anterior restaurada"; exit 1; fi;;
 status)
   echo "instalado: $([ -x "$LIB/away-root" ] && echo sim || echo nao)"
   echo "suspend desejado: $(getdesired suspend)  aplicado: $([ -f "$R/etc/systemd/system/systemd-suspend.service.d/10-adaptive-away.conf" ] && echo away || echo original)"
-  echo "virtual desejado: $(getdesired virtual)";;
-*) echo "uso: $0 install|uninstall|status|stage-suspend away|original|stage-virtual on|off"; exit 1;;
+  ;;
+*) echo "uso: $0 install|uninstall|status|stage-suspend away|original"; exit 1;;
 esac

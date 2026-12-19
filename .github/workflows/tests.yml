@@ -30,4 +30,4 @@ jobs:
       - name: away sunshine
         run: bash tests/sunshine.sh
       - name: daemon real contra monitores falsos
-        run: bash tests/itest-virtual.sh
+        run: bash tests/itest.sh

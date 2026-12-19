@@ -16,7 +16,7 @@ elif cmd == "status":
     except (OSError, ValueError): print("daemon parado"); sys.exit(1)
     if time.time() - s.get("ts", 0) > 20: print("daemon parado (status velho)"); sys.exit(1)
     print(f"modo: {s['mode']}" + (f" ({s['entered_by']}, perfil {s['profile']})" if s["mode"] == "away" else ""))
-    print(f"input fisico (helper): {'ativo' if s['helper'] else 'nao instalado'} | ajustes de root: {'sim' if s['have_root'] else 'nao'} | metodo: {s['method']}")
+    print(f"input fisico (helper): {'ativo' if s['helper'] else 'nao instalado'} | ajustes de root: {'sim' if s['have_root'] else 'nao'}")
     print("sinais:", s["signals"] or "-"); print("jogo limitado:", s["throttled"] or "-"); print("sunshine:", s.get("sunshine", "-"))
 elif cmd == "power":
     secs = float(sys.argv[2]) if len(sys.argv) > 2 else 20.0
@@ -99,7 +99,6 @@ elif cmd == "doctor":
     print("--- opcional")
     sc = os.path.expanduser("~/.config/sunshine/sunshine.conf")
     print("Sunshine:", "integrado" if os.path.exists(sc) and "away-stream" in open(sc).read() else ("configurado, nao integrado (away sunshine on)" if os.path.exists(sc) else "nao encontrado"))
-    cmdline = open("/proc/cmdline").read(); print("monitor virtual no kernel:", "sim" if "video=" in cmdline and ":" in cmdline.split("video=")[-1].split()[0] else "nao (stage-virtual on)")
     print("suspensao:", "Away (botao Suspender chama o Away)" if os.path.exists("/etc/systemd/system/systemd-suspend.service.d/10-adaptive-away.conf") else "original")
     sys.exit(0 if ok_all else 1)
 elif cmd == "sunshine":

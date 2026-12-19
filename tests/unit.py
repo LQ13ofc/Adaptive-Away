@@ -13,7 +13,7 @@ def check(n, c):
     if not c: fails.append(n)
 
 # ---- config: JSON valido com tipos errados nunca levanta
-for raw in ('null', '[]', '5', '{"profiles":null}', '{"profiles":{"idle":5}}', '{"thresholds":5}', '{"virtual_monitor":null}', '{"virtual_monitor":"x"}',
+for raw in ('null', '[]', '5', '{"profiles":null}', '{"profiles":{"idle":5}}', '{"thresholds":5}',
             '{"game_deny":"(["}', '{"game_deny":["(", "[", ""]}', '{"enabled":"false"}', '{"cooldown":null}', '{"thresholds":{"heavy_core":0,"light_avg":0}}'):
     open(f"{T}/c.json", "w").write(raw)
     try: cfg = C.load(f"{T}/c.json"); GpuClients(cfg["game_deny"]); ok = True

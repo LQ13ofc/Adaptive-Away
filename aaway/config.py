@@ -35,7 +35,6 @@ DEFAULTS = {
     "auto_enter_minutes": 0,         # 0 = nunca entra sozinho por ociosidade (precisa do helper de input)
     "enter_delay": 20,               # s com a tela apagada POR FORA antes de entrar em Away
     "cooldown": 30,                  # s de carga menor antes de baixar de perfil
-    "screen_off_method": "dpms",     # "dpms" | "disable-output" (precisa do monitor virtual)
     "wake_only_physical": True,      # sai do Away so por teclado/mouse/controle fisico (precisa do helper)
     "wake_grace": 10.0,              # s ignorados logo apos entrar (o clique em Suspender e a mao no mouse nao podem acordar)
     "sunshine_wake": True,           # Away: cliente Moonlight conectando acende o monitor ANTES do Sunshine testar a captura
@@ -48,7 +47,6 @@ DEFAULTS = {
     "timer_slack": True,             # Away: timers dos processos do usuario com folga de 50 ms (acordadas se juntam; precisa da regra sudo)
     "aspm_in_away": False,           # Away: PCIe ASPM powersave (economiza ~1-3 W; em algumas placas trava a GPU: teste antes)
     "root_tweaks": True,             # SATA ALPM + runtime PM do PCI ao entrar (precisa da regra sudo)
-    "virtual_monitor": {"connector": "HDMI-A-2", "mode": "1920x1080@60"},
     "thresholds": {
         "heavy_core": 80, "heavy_avg": 50, "moderate_core": 40, "moderate_avg": 15,
         "light_core": 15, "light_avg": 3, "net_kib": 512, "disk_mib": 5,
@@ -110,10 +108,6 @@ def sanitize(cfg):
     for k in ("enabled", "wake_only_physical", "root_tweaks", "respect_inhibitions", "sunshine_wake", "timer_slack", "aspm_in_away"):
         if not isinstance(cfg.get(k), bool): cfg[k] = D[k]
     if not (isinstance(cfg.get("power_meter_url"), str) and re.fullmatch(r"https?://[^\s]{1,300}", cfg["power_meter_url"])): cfg["power_meter_url"] = ""
-    if cfg.get("screen_off_method") not in ("dpms", "disable-output"): cfg["screen_off_method"] = "dpms"
-    vm = cfg["virtual_monitor"]
-    if not re.fullmatch(r"[A-Za-z0-9-]+", str(vm.get("connector", ""))): vm["connector"] = D["virtual_monitor"]["connector"]
-    if not re.fullmatch(r"\d+x\d+(@\d+)?", str(vm.get("mode", ""))): vm["mode"] = D["virtual_monitor"]["mode"]
     if not isinstance(cfg.get("game_deny"), list): cfg["game_deny"] = list(D["game_deny"])
     ok = []
     for x in cfg["game_deny"]:

@@ -9,7 +9,7 @@ from aaway.screen import Screen
 from aaway.signals import Sampler, GpuClients
 
 RT = os.environ.get("AWAY_RT") or os.environ.get("XDG_RUNTIME_DIR", "/tmp")
-F_CMD, F_STATUS, F_ORIG, F_STREAM, F_SCREEN, F_SOCK, F_FROZEN = (f"{RT}/away.{x}" for x in ("cmd", "status", "orig", "stream", "screen", "sock", "frozen"))
+F_CMD, F_STATUS, F_ORIG, F_STREAM, F_SOCK, F_FROZEN = (f"{RT}/away.{x}" for x in ("cmd", "status", "orig", "stream", "sock", "frozen"))
 RUNDIR = os.environ.get("AWAY_RUNDIR", "/run/adaptive-away")        # escrito pelo helper de root
 PROCNET = os.environ.get("AWAY_PROCNET", "/proc/net")
 def lan_peer(h):
@@ -59,13 +59,13 @@ def choose(sig, cfg, games, compute, streaming):
 class Daemon:
     def __init__(self):
         self.cfg, self.cfg_t = C.load(log=log), C.mtime()
-        self.act, self.screen = Actions(log, freeze_state=F_FROZEN), Screen(os.environ.get("AWAY_DRM", "/sys/class/drm"), log=log, state_file=F_SCREEN)
+        self.act, self.screen = Actions(log, freeze_state=F_FROZEN), Screen(os.environ.get("AWAY_DRM", "/sys/class/drm"), log=log)
         self.sampler, self.gpu = Sampler(), GpuClients(self.cfg["game_deny"])
         self.mode, self.profile, self.enter_ts, self.entered_by = "normal", None, 0.0, None
         self.low_since, self.off_since, self.last_reoff = 0.0, 0.0, 0.0
-        self.sun_seen, self.sun_wake, self.sun_last, self.last_hide, self.sun_streamed, self.last_slack = set(), 0.0, 0.0, 0.0, False, 0.0
+        self.sun_seen, self.sun_wake, self.sun_last, self.sun_streamed, self.last_slack = set(), 0.0, 0.0, False, 0.0
         self.resume, self.resume_until = set(), 0.0
-        self.sig, self.pending, self._vv, self._vt, self._gpu_seen = {}, "", False, 0.0, False
+        self.sig, self.pending, self._gpu_seen = {}, "", False
         self._it, self._inh = 0.0, False
         for f in (F_SOCK, F_CMD):        # comando velho gravado com o daemon parado nao pode disparar ao subir
             try: os.remove(f)
@@ -160,11 +160,6 @@ class Daemon:
         senao o PC ficaria apagado sem ninguem para detectar o teclado."""
         try: return time.time() - os.stat(F_HELPER).st_mtime < 20
         except OSError: return False
-    def virtual_mode(self):
-        v = self.cfg["virtual_monitor"]
-        if self.cfg["screen_off_method"] != "disable-output": return False
-        if time.time() - self._vt > 30: self._vv, self._vt = self.screen.virtual_ready(v["connector"]), time.time()   # kscreen-doctor e caro: cache 30 s
-        return self._vv
     def sun_state(self):
         """Para depurar: 'transmitindo', 'pausado' (portas abertas, cliente fora), 'acordado-esperando' (tela acesa por um cliente) ou '-'."""
         if self.streaming(): return "transmitindo"
@@ -173,7 +168,7 @@ class Daemon:
     def write_status(self):
         st = {"mode": self.mode, "profile": self.profile, "since": self.enter_ts, "entered_by": self.entered_by,
               "signals": {k: round(v, 1) for k, v in self.sig.items()}, "helper": self.helper_ok(), "have_root": self.act.have_root,
-              "method": self.cfg["screen_off_method"], "throttled": sorted(self.act.throttled), "frozen": len(self.act.limiter.paths), "sunshine": self.sun_state(), "ts": time.time()}
+              "throttled": sorted(self.act.throttled), "frozen": len(self.act.limiter.paths), "sunshine": self.sun_state(), "ts": time.time()}
         tmp = F_STATUS + ".tmp"; open(tmp, "w").write(json.dumps(st)); os.replace(tmp, F_STATUS)
 
     # ---------- entrar / sair ----------
@@ -190,21 +185,16 @@ class Daemon:
         if self.cfg["aspm_in_away"]: self.act.root("aspm")
         self.last_slack = time.time()
         if by != "external":
-            v = self.cfg["virtual_monitor"]
-            try: self.screen.off(self.cfg["screen_off_method"], v["connector"], v["mode"])
+            try: self.screen.off()
             except Exception as e: log(f"ERRO ao apagar monitor ({e!r}); desfazendo"); self.leave("falha ao apagar")
     def leave(self, why, light=False):
         if not light: self.sun_wake = 0.0      # saida pedida pelo usuario (away leave, emergencia, input fisico...): nada de voltar ao Away sozinho depois
         self.off_since = 0.0        # sem isso, tela ainda apagada por fora reentraria em Away na hora
-        if self.mode != "away" and not os.path.exists(F_ORIG):
-            if self.screen.saved:   # so sobrou monitor fisico desativado (acender falhou antes): acende, sem mexer em perfil
-                try: self.screen.on(self.cfg["screen_off_method"], self.cfg.get("virtual_monitor", {}).get("connector"))
-                except Exception as e: log(f"ERRO ao acender monitor: {e!r}")
-            return
-        v = self.cfg.get("virtual_monitor", {}); orig = "performance"
+        if self.mode != "away" and not os.path.exists(F_ORIG): return
+        orig = "performance"
         # cada passo e independente: uma falha nao pode impedir os outros nem deixar o modo preso em away
         try:
-            if light or self.entered_by != "external" or self.screen.saved: self.screen.on(self.cfg["screen_off_method"], v.get("connector"))
+            if light or self.entered_by != "external": self.screen.on()
         except Exception as e: log(f"ERRO ao acender monitor: {e!r}")
         try:
             orig = open(F_ORIG).read().strip() or "performance"
@@ -225,11 +215,9 @@ class Daemon:
         try: cmd = cmd or open(F_CMD).read().strip(); os.remove(F_CMD)   # arquivo = compatibilidade (testes, scripts)
         except OSError: pass
         if cmd == "reload": self.cfg, self.cfg_t = C.load(log=log), C.mtime(); self.gpu = GpuClients(self.cfg["game_deny"])
-        if self.mode == "normal" and self.screen.saved and time.time() - self.last_reoff > 5:     # acender falhou antes: tenta de novo
-            self.last_reoff = time.time(); v = self.cfg["virtual_monitor"]; self.screen.on(self.cfg["screen_off_method"], v["connector"])
         if cmd in ("emergency", "leave"): self.leave(cmd); return
         if not self.cfg["enabled"]: self.leave("desativado"); return
-        streaming = self.streaming(); virtual = self.virtual_mode()
+        streaming = self.streaming()
         last_input = read_float(F_INPUT)
 
         if self.mode == "normal":
@@ -237,10 +225,6 @@ class Daemon:
                 if streaming:       # apagar a tela com alguem transmitindo faria acender e apagar em loop: entra quando o stream terminar
                     self.sun_wake = self.sun_last = time.time(); self.sun_streamed = True; log("stream ativo: o Away entra quando ele terminar"); return
                 self.enter("command"); return
-            if self.cfg["screen_off_method"] == "disable-output" and not self.screen.saved and time.time() - self.last_hide > 3:
-                # leitura barata do sysfs a cada tick; so chama o kscreen quando o virtual realmente esta ligado ao lado de um fisico aceso
-                self.last_hide = time.time(); vc = self.cfg["virtual_monitor"]["connector"]; cs = self.screen.connectors()
-                if any(c["name"] == vc and c["enabled"] == "enabled" for c in cs) and any(c["name"] != vc and c["enabled"] == "enabled" for c in cs): self.screen.hide_virtual(vc)
             if self.sun_wake:       # acordamos por um cliente Moonlight: volta ao Away se ele nao chegou a transmitir e ninguem sentou
                 if streaming: self.sun_last, self.sun_streamed = time.time(), True
                 if last_input > self.sun_wake: self.sun_wake = 0.0             # alguem sentou: fica acesa
@@ -265,14 +249,14 @@ class Daemon:
         if phys_wake:
             if last_input > self.enter_ts + self.cfg["wake_grace"]: self.leave(f"input fisico, resposta em {time.time() - last_input:.1f} s"); return
             # KDE acende a tela com input virtual (Sunshine): mantem apagada ate haver input fisico
-            if self.screen.any_on(ignore=self.cfg["virtual_monitor"]["connector"]) and not streaming and time.time() - self.last_reoff > 5:
-                self.last_reoff = time.time(); v = self.cfg["virtual_monitor"]; self.screen.off(self.cfg["screen_off_method"], v["connector"], v["mode"])
+            if self.screen.any_on() and not streaming and time.time() - self.last_reoff > 5:
+                self.last_reoff = time.time(); self.screen.off()
         else:
-            if self.screen.any_on(ignore=self.cfg["virtual_monitor"]["connector"]) and (self.entered_by == "external" or time.time() - self.enter_ts > self.cfg["wake_grace"]):
+            if self.screen.any_on() and (self.entered_by == "external" or time.time() - self.enter_ts > self.cfg["wake_grace"]):
                 self.leave("monitor aceso"); return
-        if self.cfg["sunshine_wake"] and not virtual and not streaming and self.sunshine_clients() - self.sun_seen:
+        if self.cfg["sunshine_wake"] and not streaming and self.sunshine_clients() - self.sun_seen:
             self.sun_wake = self.sun_last = time.time(); self.sun_streamed = False; self.leave("cliente Moonlight conectando (acende o monitor antes da captura)", light=True); return
-        if streaming and not virtual:       # sem monitor virtual o stream precisa do monitor fisico aceso
+        if streaming:       # o stream precisa do monitor fisico aceso (captura KMS)
             self.sun_wake = self.sun_last = time.time(); self.sun_streamed = True      # quando o stream acabar, volta ao Away (apaga a tela)
             self.leave("stream", light=True); return
 
@@ -309,8 +293,6 @@ class Daemon:
 
     def run(self):
         self.act.limiter.thaw_leftover()          # queda anterior com jogo congelado: descongela antes de tudo
-        if self.screen.saved:        # o daemon caiu com o monitor fisico desativado: acende ANTES de qualquer outra coisa
-            log("monitor ficou desativado por uma queda; restaurando"); v = self.cfg["virtual_monitor"]; self.screen.on(self.cfg["screen_off_method"], v["connector"])
         if os.path.exists(F_ORIG): log("sobra de execucao anterior: restaurando"); self.mode = "away"; self.leave("recuperacao")
         for s in (signal.SIGTERM, signal.SIGINT): signal.signal(s, self.stop)
         last_err, last_err_t = "", 0.0
@@ -322,7 +304,7 @@ class Daemon:
             # dorme ate o proximo tick OU ate chegar um comando no socket (zero acordadas enquanto nada acontece)
             # logo apos entrar o tick e curto: um toque durante a folga (wake_grace) nao pode esperar 2 s para ser notado
             fast = self.mode == "away" and time.time() - self.enter_ts < self.cfg["wake_grace"] + 1
-            sun_poll = self.mode == "away" and self.cfg["sunshine_wake"] and not self.virtual_mode()      # sem monitor virtual: olha o Sunshine a cada 1 s
+            sun_poll = self.mode == "away" and self.cfg["sunshine_wake"]      # em Away olha o Sunshine a cada 1 s
             r, _, _ = select.select([self.sock], [], [], 0.3 if fast else 1 if sun_poll else 2 if self.mode == "away" else 4)
             if r:
                 got = []

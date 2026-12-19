@@ -9,6 +9,5 @@ flag() { echo "$1" > $T/rt/away.stream; touch -d "-100 sec" $T/rt/away.stream; }
 flag woke; echo "$(( $(date +%s) - 500 )).0" > $T/run/last-input; ok "sem input fisico durante o stream: apaga a tela" '[ "$(run)" = "--dpms off" ]'
 flag woke; echo "$(( $(date +%s) - 10 )).0" > $T/run/last-input; ok "com input fisico durante o stream: tela fica acesa" '[ -z "$(run)" ]'
 flag woke; rm -f $T/run/last-input; ok "sem helper: apaga (comportamento antigo)" '[ "$(run)" = "--dpms off" ]'
-flag virtual; ok "stream em monitor virtual: nunca mexe na tela" '[ -z "$(run)" ]'
 flag plain; ok "tela ja estava acesa antes do stream: nao apaga" '[ -z "$(run)" ]'
 [ $fail = 0 ] && echo "TUDO OK" || { echo "HA FALHAS"; exit 1; }

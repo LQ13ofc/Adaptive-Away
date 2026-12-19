@@ -12,6 +12,7 @@ RT = os.environ.get("AWAY_RT") or os.environ.get("XDG_RUNTIME_DIR", "/tmp")
 F_CMD, F_STATUS, F_ORIG, F_STREAM, F_SCREEN, F_SOCK, F_FROZEN = (f"{RT}/away.{x}" for x in ("cmd", "status", "orig", "stream", "screen", "sock", "frozen"))
 RUNDIR = os.environ.get("AWAY_RUNDIR", "/run/adaptive-away")        # escrito pelo helper de root
 PROCNET = os.environ.get("AWAY_PROCNET", "/proc/net")
+SUNLOG = os.environ.get("AWAY_SUNLOG", os.path.expanduser("~/.config/sunshine/sunshine.log"))
 F_INPUT, F_HELPER = f"{RUNDIR}/last-input", f"{RUNDIR}/helper"
 
 def log(msg):
@@ -69,9 +70,22 @@ class Daemon:
             for f in ("udp", "udp6"):
                 for l in open(f"{PROCNET}/{f}").read().splitlines()[1:]:
                     c = l.split()
-                    if len(c) > 3 and int(c[1].rsplit(":", 1)[1], 16) in ports: return True
+                    if len(c) > 3 and int(c[1].rsplit(":", 1)[1], 16) in ports: return self.sunshine_connected()
             return False
         except (OSError, ValueError, IndexError): return self._flag_streaming()
+    def sunshine_connected(self):
+        """Portas UDP abertas nao bastam: com o cliente fora (celular saiu do Moonlight) o Sunshine deixa a sessao PAUSADA e as portas
+        continuam abertas. O ultimo evento do log decide: CLIENT CONNECTED = transmitindo; CLIENT DISCONNECTED ou Ping Timeout = pausado.
+        Sem nenhum evento no log (rotacionado/ausente) vale as portas."""
+        try:
+            with open(SUNLOG, "rb") as f:
+                f.seek(0, 2); f.seek(max(0, f.tell() - 65536)); tail = f.read().decode(errors="ignore")
+        except OSError: return True
+        state = None
+        for l in tail.splitlines():
+            if "CLIENT CONNECTED" in l: state = True
+            elif "CLIENT DISCONNECTED" in l or "Ping Timeout" in l: state = False
+        return True if state is None else state
     def _flag_streaming(self):      # reserva (sem ss): marca + sunshine vivo
         try: age = time.time() - os.stat(F_STREAM).st_mtime
         except OSError: return False
@@ -156,6 +170,7 @@ class Daemon:
             try: self.screen.off(self.cfg["screen_off_method"], v["connector"], v["mode"])
             except Exception as e: log(f"ERRO ao apagar monitor ({e!r}); desfazendo"); self.leave("falha ao apagar")
     def leave(self, why, light=False):
+        if not light: self.sun_wake = 0.0      # saida pedida pelo usuario (away leave, emergencia, input fisico...): nada de voltar ao Away sozinho depois
         self.off_since = 0.0        # sem isso, tela ainda apagada por fora reentraria em Away na hora
         if self.mode != "away" and not os.path.exists(F_ORIG):
             if self.screen.saved:   # so sobrou monitor fisico desativado (acender falhou antes): acende, sem mexer em perfil
@@ -194,7 +209,10 @@ class Daemon:
         last_input = read_float(F_INPUT)
 
         if self.mode == "normal":
-            if cmd == "enter": self.enter("command"); return
+            if cmd == "enter":
+                if streaming:       # apagar a tela com alguem transmitindo faria acender e apagar em loop: entra quando o stream terminar
+                    self.sun_wake = self.sun_last = time.time(); self.sun_streamed = True; log("stream ativo: o Away entra quando ele terminar"); return
+                self.enter("command"); return
             if self.cfg["screen_off_method"] == "disable-output" and not self.screen.saved and time.time() - self.last_hide > 3:
                 # leitura barata do sysfs a cada tick; so chama o kscreen quando o virtual realmente esta ligado ao lado de um fisico aceso
                 self.last_hide = time.time(); vc = self.cfg["virtual_monitor"]["connector"]; cs = self.screen.connectors()

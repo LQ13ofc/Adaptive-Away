@@ -11,7 +11,7 @@ here = os.path.dirname(os.path.dirname(os.path.realpath(__file__))); sys.path.in
 ld = importlib.machinery.SourceFileLoader("awaydaemon", f"{here}/away-daemon"); spec = importlib.util.spec_from_loader("awaydaemon", ld)
 M = importlib.util.module_from_spec(spec); ld.exec_module(M)
 M.log = lambda m: LOG.append(m)
-PN = f"{T}/procnet"; os.makedirs(PN, exist_ok=True); M.PROCNET = PN      # hermetico: nunca le o /proc/net real (Sunshine de verdade)
+PN = f"{T}/procnet"; os.makedirs(PN, exist_ok=True); M.PROCNET = PN; M.SUNLOG = f"{T}/sunshine.log"; open(M.SUNLOG, "w").write("")      # hermetico: nunca le o /proc/net real (Sunshine de verdade)
 H = "  sl  local_address rem_address   st tx_queue rx_queue tr tm->when retrnsmt   uid  timeout inode\n"
 for _f in ("udp", "udp6", "tcp", "tcp6"): open(f"{PN}/{_f}", "w").write("  sl  local_address\n")
 LOG = []
@@ -169,5 +169,35 @@ open(f"{PN}/udp", "w").write(H + "   1: 00000000:BB7F 00000000:0000 07 0:0 0:0 0
 check("16 stream em Away: sai do Away e acende", d.mode == "normal" and phys_dpms() == "On" and d.sun_streamed)
 open(f"{PN}/udp", "w").write(H); d.sun_wake -= 6; d.sun_last -= 6; d.tick()
 check("16 stream acabou: apaga a tela de novo", d.mode == "away" and phys_dpms() == "Off", f"{d.mode} {phys_dpms()}")
+
+# 17 sessao PAUSADA (portas UDP abertas, cliente saiu): nao conta como stream
+LOGF = lambda *ls: open(M.SUNLOG, "w").write("".join(f"[2026-12-18 21:00:0{i}.000]: Info: {x}\n" for i, x in enumerate(ls)))
+open(f"{PN}/udp", "w").write(H + "   1: 00000000:BB7E 00000000:0000 07 0:0 0:0 0 1000 0 1\n"); dd = M.Daemon.__new__(M.Daemon)
+LOGF("CLIENT CONNECTED"); check("17 cliente conectado = streaming", dd.streaming() is True)
+LOGF("CLIENT CONNECTED", "192.168.50.144: Ping Timeout"); check("17 Ping Timeout (celular saiu, sessao pausada) = NAO streaming", dd.streaming() is False)
+LOGF("CLIENT CONNECTED", "CLIENT DISCONNECTED"); check("17 CLIENT DISCONNECTED = NAO streaming", dd.streaming() is False)
+LOGF("CLIENT CONNECTED", "Ping Timeout", "CLIENT CONNECTED"); check("17 reconectou depois do timeout = streaming", dd.streaming() is True)
+LOGF("Info qualquer"); check("17 log sem eventos: vale as portas", dd.streaming() is True)
+os.remove(M.SUNLOG); check("17 log ausente: vale as portas", dd.streaming() is True)
+open(M.SUNLOG, "w").write(""); open(f"{PN}/udp", "w").write(H)
+
+# 18 fluxo completo: Away -> streaming (acende) -> celular sai (pausado) -> apaga em 5 s
+cleanup(); os.path.exists(f"{T}/run/last-input") and os.remove(f"{T}/run/last-input"); json.dump({"screen_off_method": "dpms"}, open(f"{T}/cfg.json", "w")); d = new(); heartbeat()
+d.sunshine_clients = lambda: set(); d.pending = "enter"; d.tick()
+open(f"{PN}/udp", "w").write(H + "   1: 00000000:BB7E 00000000:0000 07 0:0 0:0 0 1000 0 1\n"); LOGF("CLIENT CONNECTED"); d.tick()
+check("18 jogando: tela acesa", d.mode == "normal" and phys_dpms() == "On")
+LOGF("CLIENT CONNECTED", "Ping Timeout"); d.tick(); d.sun_wake -= 6; d.sun_last -= 6; d.tick()
+check("18 celular saiu (sessao pausada): Away de novo e tela apagada", d.mode == "away" and phys_dpms() == "Off", f"{d.mode} {phys_dpms()}")
+LOGF("CLIENT CONNECTED", "Ping Timeout", "CLIENT CONNECTED"); d.enter_ts -= 20; d.tick()
+check("18 voltou a jogar: acende de novo", d.mode == "normal" and phys_dpms() == "On", f"{d.mode} {phys_dpms()}")
+
+# 19 away leave / enter durante stream
+cleanup(); os.path.exists(f"{T}/run/last-input") and os.remove(f"{T}/run/last-input"); json.dump({"screen_off_method": "dpms"}, open(f"{T}/cfg.json", "w")); d = new(); heartbeat()
+d.sunshine_clients = lambda: set(); LOGF("CLIENT CONNECTED"); open(f"{PN}/udp", "w").write(H + "   1: 00000000:BB7E 00000000:0000 07 0:0 0:0 0 1000 0 1\n")
+d.pending = "enter"; d.tick(); check("19 enter durante stream: nao apaga a tela", d.mode == "normal" and phys_dpms() == "On" and d.sun_wake > 0)
+open(f"{PN}/udp", "w").write(H); d.sun_wake -= 6; d.sun_last -= 6; d.tick(); check("19 ...e entra no Away quando o stream termina", d.mode == "away")
+d.pending = "leave"; d.tick(); check("19 away leave manual", d.mode == "normal")
+d.sun_wake = time.time() - 100; d.sun_streamed = True; d.pending = "leave"; d.tick(); d.tick()
+check("19 away leave manual cancela o retorno automatico ao Away", d.mode == "normal" and d.sun_wake == 0, f"{d.mode} {d.sun_wake}")
 
 print("\nFALHAS:", fails if fails else "nenhuma"); sys.exit(1 if fails else 0)

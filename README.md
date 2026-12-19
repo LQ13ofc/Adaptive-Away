@@ -46,6 +46,20 @@ Configuração em `~/.config/adaptive-away/config.json` (recarrega sozinha). Cam
 ## Botão Suspender do KDE
 `stage-suspend away` troca só o que o systemd executa no `systemd-suspend.service` (drop-in; o arquivo original fica intocado): em vez de suspender o hardware ele chama o `away-suspend`, que entra em Away 3 s depois. O botão continua no menu e a troca vale na hora; `stage-suspend original` desfaz. Limite conhecido: o NetworkManager derruba o Wi-Fi uns 5 s quando o botão é clicado (ele reage ao aviso de sono do logind e não há opção para ignorar). Depois volta com o mesmo IP. Entrar por `away enter` ou apagando a tela não causa isso. Para não acordar com o próprio clique, o Away ignora input físico nos primeiros 10 s (`wake_grace`).
 
+## Gatilhos: o que liga, pausa e desliga o Away
+| Evento | Efeito |
+|---|---|
+| `away enter`, item "Suspender (Away)" do lançador, botão Suspender do KDE | entra no Away (tela apaga, perfil de energia adaptativo). Se houver stream ativo, só entra quando ele terminar |
+| Tela apagada por fora (KDE) por `enter_delay` s | entra (modo `external`) |
+| Sem input físico por `auto_enter_minutes` (0 = desligado) e sem inibição | entra (modo `auto`) |
+| Input físico (teclado/mouse/controle) depois de `wake_grace` s (10) | sai |
+| `away leave`, `away emergency`, `away off` ou parar o serviço | sai e cancela qualquer retorno automático |
+| Conexão nova do Moonlight (portas 47984/47989) | pausa: acende a tela e espera o stream |
+| Sessão do Sunshine ativa (log: `CLIENT CONNECTED` e portas UDP abertas) | continua pausado, nunca volta ao Away |
+| Sessão pausada/encerrada (`Ping Timeout` ou `CLIENT DISCONNECTED` no log) | volta ao Away `sunshine_end` s (5) depois, sem importar que as portas UDP continuam abertas |
+| Cliente só consultou e não transmitiu | volta ao Away em `sunshine_idle` s (60) |
+| Input físico depois da pausa | fica acordado; não volta sozinho |
+
 ## Sunshine com a tela apagada
 Regra simples: em Away, uma conexão nova do Moonlight (portas 47984/47989 do Sunshine) **acende a tela** na hora (0,1 s medido); quando o stream termina (as portas UDP 47998-48000 do Sunshine fecham), a tela **apaga 5 s depois** (`sunshine_end`) e o PC volta ao Away. Se o cliente só consultou e não transmitiu, volta ao Away em 60 s (`sunshine_idle`). Se alguém sentou (input físico), a tela fica acesa. Por quê: o Sunshine testa a captura da tela no pedido de iniciar, **antes** de rodar o `away-stream`, e o app "Desktop" continua rodando depois que o cliente sai (o `undo` quase nunca roda); por isso o stream é detectado pela sessão real e não pela marca. O monitor virtual (`stage-virtual`) é opcional e não é recomendado: sem ele o fluxo acima basta.
 

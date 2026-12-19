@@ -12,6 +12,17 @@ RT = os.environ.get("AWAY_RT") or os.environ.get("XDG_RUNTIME_DIR", "/tmp")
 F_CMD, F_STATUS, F_ORIG, F_STREAM, F_SCREEN, F_SOCK, F_FROZEN = (f"{RT}/away.{x}" for x in ("cmd", "status", "orig", "stream", "screen", "sock", "frozen"))
 RUNDIR = os.environ.get("AWAY_RUNDIR", "/run/adaptive-away")        # escrito pelo helper de root
 PROCNET = os.environ.get("AWAY_PROCNET", "/proc/net")
+def lan_peer(h):
+    """Endereco hex do /proc/net (palavras de 32 bits em little-endian) -> True se for rede local, link-local ou CGNAT/Tailscale (100.64/10)."""
+    import ipaddress
+    try:
+        if len(h) not in (8, 32): return False
+        b = b"".join(bytes.fromhex(h[i:i + 8])[::-1] for i in range(0, len(h), 8))
+        ip = ipaddress.ip_address(b)
+        if ip.version == 6 and ip.ipv4_mapped: ip = ip.ipv4_mapped
+        if ip.is_loopback or ip.is_unspecified: return False
+        return ip.is_private or ip.is_link_local or (ip.version == 4 and ip in ipaddress.ip_network("100.64.0.0/10"))
+    except ValueError: return False
 SUNLOG = os.environ.get("AWAY_SUNLOG", os.path.expanduser("~/.config/sunshine/sunshine.log"))
 F_INPUT, F_HELPER = f"{RUNDIR}/last-input", f"{RUNDIR}/helper"
 
@@ -51,7 +62,7 @@ class Daemon:
         self.sampler, self.gpu = Sampler(), GpuClients(self.cfg["game_deny"])
         self.mode, self.profile, self.enter_ts, self.entered_by = "normal", None, 0.0, None
         self.low_since, self.off_since, self.last_reoff = 0.0, 0.0, 0.0
-        self.sun_seen, self.sun_wake, self.sun_last, self.last_hide, self.sun_streamed = set(), 0.0, 0.0, 0.0, False
+        self.sun_seen, self.sun_wake, self.sun_last, self.last_hide, self.sun_streamed, self.last_slack = set(), 0.0, 0.0, 0.0, False, 0.0
         self.resume, self.resume_until = set(), 0.0
         self.sig, self.pending, self._vv, self._vt, self._gpu_seen = {}, "", False, 0.0, False
         self._it, self._inh = 0.0, False
@@ -83,11 +94,11 @@ class Daemon:
             with open(SUNLOG, "rb") as f:
                 f.seek(0, 2); f.seek(max(0, f.tell() - 65536)); tail = f.read().decode(errors="ignore")
         except OSError: return True
-        state = None
+        n, seen = 0, False        # conta clientes: com dois conectados, a queda de um nao apaga a tela do outro
         for l in tail.splitlines():
-            if "CLIENT CONNECTED" in l: state = True
-            elif "CLIENT DISCONNECTED" in l or "Ping Timeout" in l: state = False
-        self._sl_key, self._sl_val = key, True if state is None else state
+            if "CLIENT CONNECTED" in l: n, seen = n + 1, True
+            elif "CLIENT DISCONNECTED" in l or "Ping Timeout" in l: n, seen = max(0, n - 1), True
+        self._sl_key, self._sl_val = key, (n > 0) if seen else True
         return self._sl_val
     def _flag_streaming(self):      # reserva (sem ss): marca + sunshine vivo
         try: age = time.time() - os.stat(F_STREAM).st_mtime
@@ -108,8 +119,8 @@ class Daemon:
                     c = l.split()
                     if len(c) < 4 or c[3] == "0A": continue                       # 0A = LISTEN
                     if int(c[1].rsplit(":", 1)[1], 16) not in (47984, 47989): continue
-                    ip = c[2].rsplit(":", 1)[0]
-                    if (len(ip) == 8 and ip.endswith("7F")) or ip == "00000000000000000000000001000000" or (ip.startswith("0000000000000000FFFF0000") and ip.endswith("7F")): continue   # 127.x, ::1, ::ffff:127.x (hex little-endian)
+                    if c[3] == "03": continue                                      # SYN_RECV: scan de porta / handshake incompleto
+                    if not lan_peer(c[2].rsplit(":", 1)[0]): continue              # so rede local/VPN acorda; loopback e internet nao
                     out.add(c[2])
         except (OSError, ValueError, IndexError): return set()
         return out
@@ -175,6 +186,9 @@ class Daemon:
         self.sun_seen, self.sun_wake = (self.sunshine_clients() if self.cfg["sunshine_wake"] else set()), 0.0
         self.resume, self.resume_until = self.players_playing(), time.time() + 12
         if self.cfg["root_tweaks"]: self.act.root("apply")
+        if self.cfg["timer_slack"]: self.act.root("slack")
+        if self.cfg["aspm_in_away"]: self.act.root("aspm")
+        self.last_slack = time.time()
         if by != "external":
             v = self.cfg["virtual_monitor"]
             try: self.screen.off(self.cfg["screen_off_method"], v["connector"], v["mode"])
@@ -245,6 +259,8 @@ class Daemon:
 
         # ---- em Away ----
         if self.resume: self.resume_players()
+        if self.cfg["timer_slack"] and time.time() - self.last_slack > 120:      # processos/threads novos tambem ganham a folga
+            self.last_slack = time.time(); self.act.root("slack")
         phys_wake = self.cfg["wake_only_physical"] and self.helper_ok() and self.entered_by != "external"
         if phys_wake:
             if last_input > self.enter_ts + self.cfg["wake_grace"]: self.leave(f"input fisico, resposta em {time.time() - last_input:.1f} s"); return

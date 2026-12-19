@@ -25,4 +25,22 @@ w=$(echo "$out" | sed -n 's/^WATTS //p')
 ok "pkg = 5 W apesar da volta do contador" 'echo "$w" | sed "s/.*pkg=\([0-9.]*\).*/\1/" | awk "{exit !(\$1>4.8 && \$1<5.2)}"'
 ok "gpu = 3 W (sensor falso)" 'echo "$w" | grep -q "gpu=3.00"'
 ok "tomada = (5+5+3+26)/0,85 = 45,9 W" 'echo "$w" | sed "s/.*wall=\([0-9.]*\).*/\1/" | awk "{exit !(\$1>45.5 && \$1<46.3)}"'
+# 4) tomada inteligente falsa (Tasmota e Shelly gen2) em 127.0.0.1
+python3 - "$T" <<'PY' &
+import http.server, json, sys
+class H(http.server.BaseHTTPRequestHandler):
+    def do_GET(self):
+        b = {"StatusSNS": {"ENERGY": {"Total": 9.9, "Power": 38}}} if "cmnd" in self.path else {"id": 0, "output": True, "apower": 41.5}
+        self.send_response(200); self.end_headers(); self.wfile.write(json.dumps(b).encode())
+    def log_message(self, *a): pass
+s = http.server.HTTPServer(("127.0.0.1", 0), H); open(sys.argv[1] + "/port", "w").write(str(s.server_port)); s.serve_forever()
+PY
+SRV=$!; sleep 0.5; PORT=$(cat $T/port); mkdir -p $T/.config/adaptive-away
+for u in "cm?cmnd=Status%208:38.0" "rpc/Switch.GetStatus?id=0:41.5"; do
+  echo "{\"power_meter_url\": \"http://127.0.0.1:$PORT/${u%%:*}\"}" > $T/.config/adaptive-away/config.json
+  out=$(AWAY_TUNE=$T/bin/tune AWAY_GPU_GLOB=$T/hw/p1 HOME=$T ./away-ctl power 1)
+  ok "tomada ${u%%\?*}: wall medido ${u##*:} W" 'echo "$out" | grep -q "wall=${u##*:}" && echo "$out" | grep -q "^TOMADA (medido"'
+done
+kill $SRV; out=$(AWAY_TUNE=$T/bin/tune AWAY_GPU_GLOB=$T/hw/p1 HOME=$T ./away-ctl power 1)
+ok "tomada fora do ar: avisa e usa a estimativa" 'echo "$out" | grep -q "sem leitura" && echo "$out" | grep -q "wall=45"'
 [ $fail = 0 ] && echo "TUDO OK" || { echo "HA FALHAS"; exit 1; }

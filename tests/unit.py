@@ -115,6 +115,26 @@ check("cgfreeze: falha devolve None", ac.cgfreeze("x.scope") is None)
 okr["v"] = True
 check("cgfreeze: tenta de novo e acha depois da falha", (ac.cgfreeze("x.scope") or "").endswith("/user.slice/app-x.scope/cgroup.freeze"))
 
+# ---- jogo dentro do gamescope: limita fps pelo gamescopectl (sem congelar); o outro jogo continua no congelamento ciclico
+import shutil
+GS = tempfile.mkdtemp(); gp = subprocess.Popen(["sleep", "30"], env={**os.environ, "GAMESCOPE_WAYLAND_DISPLAY": "gamescope-7"}); np_ = subprocess.Popen(["sleep", "30"])
+for u, pid in (("gs.scope", gp.pid), ("nat.scope", np_.pid)): os.makedirs(f"{GS}/{u}"); open(f"{GS}/{u}/cgroup.procs", "w").write(f"{pid}\n"); open(f"{GS}/{u}/cgroup.freeze", "w").write("0")
+gcl = []
+def fgs(*a, timeout=15):
+    gcl.append(a)
+    if a[:2] == ("systemctl", "--user") and "ControlGroup" in a: return subprocess.CompletedProcess(a, 0, "/" + a[-1] + "\n", "")
+    return subprocess.CompletedProcess(a, 0, "", "")
+import aaway.actions as AM; AM.CGROOT = GS
+ag = Actions(runner=fgs); ag.limiter.set = lambda paths, duty: gcl.append(("LIMITER", tuple(paths)))
+check("gamescope: acha o socket do jogo", ag.gamescope_display("gs.scope") == "gamescope-7" and ag.gamescope_display("nat.scope") == "")
+prof = {"ppd": "power-saver", "duty": 0.35}
+ag.apply_profile("game", prof, ["gs.scope", "nat.scope"])
+check("gamescope: fps 15 via gamescopectl", ("env", "GAMESCOPE_WAYLAND_DISPLAY=gamescope-7", "gamescopectl", "debug_set_fps_limit", "15") in gcl)
+check("gamescope: so o jogo fora do gamescope vai para o congelamento", ("LIMITER", (f"{GS}/nat.scope/cgroup.freeze",)) in gcl)
+n = len(gcl); ag.apply_profile("game", prof, ["gs.scope", "nat.scope"]); check("gamescope: nao repete o comando a cada tick", not any("gamescopectl" in c for c in gcl[n:]))
+ag.restore("performance"); check("gamescope: ao sair do Away volta o fps livre (0)", ("env", "GAMESCOPE_WAYLAND_DISPLAY=gamescope-7", "gamescopectl", "debug_set_fps_limit", "0") in gcl and not ag.gs_limited)
+gp.kill(); np_.kill(); shutil.rmtree(GS); AM.CGROOT = "/sys/fs/cgroup"
+
 # ---- Sampler com /proc estranho
 P = tempfile.mkdtemp(); os.makedirs(f"{P}/net")
 open(f"{P}/stat", "w").write("cpu  1 2 3 4 5 6 7 8\ncpu0 1 2\ncpu1 a b c d e f g h\ncpu2 10 0 10 100 0 0 0 0\n")

@@ -150,9 +150,11 @@ procnet(udp6="   1: 00000000000000000000000000000000:BB80 0000000000000000000000
 procnet(udp="   1: 00000000:14E9 00000000:0000 07 0:0 0:0 0 1000 0 1\n"); check("14 outra porta UDP (5353) = nao streaming", dd.streaming() is False)
 procnet(udp="lixo\n\n   \n   1: sem_dois_pontos\n"); check("14 /proc/net malformado nao levanta", dd.streaming() in (True, False))
 procnet(tcp="   0: 3832A8C0:BB75 9032A8C0:C81B 06 0:0 0:0 0 0 0 1\n   1: 3832A8C0:BB70 0732A8C0:9C40 01 0:0 0:0 0 0 0 1\n   2: 0100007F:BB75 0100007F:1388 01 0:0 0:0 0 0 0 1\n   3: 00000000:BB75 00000000:0000 0A 0:0 0:0 0 0 0 1\n   4: 0100007F:1F90 0100007F:1389 01 0:0 0:0 0 0 0 1\n",
-        tcp6="   0: 00000000000000000000000001000000:BB75 00000000000000000000000001000000:1 01 0:0 0:0 0 0 0 1\n   1: 0000000000000000FFFF000038A8C0:BB70 0000000000000000FFFF000007A8C0:9C41 06 0:0 0:0 0 0 0 1\n")
+        tcp6="   0: 00000000000000000000000001000000:BB75 00000000000000000000000001000000:1 01 0:0 0:0 0 0 0 1\n   1: 0000000000000000FFFF00003832A8C0:BB70 0000000000000000FFFF00000732A8C0:9C41 06 0:0 0:0 0 0 0 1\n")
 c = dd.sunshine_clients()
-check("14 clientes: LAN conta (TIME-WAIT e ESTAB); loopback v4/v6, LISTEN e outras portas nao", c == {"9032A8C0:C81B", "0732A8C0:9C40", "0000000000000000FFFF000007A8C0:9C41"}, str(c))
+check("14 clientes: LAN conta (TIME-WAIT e ESTAB); loopback v4/v6, LISTEN e outras portas nao", c == {"9032A8C0:C81B", "0732A8C0:9C40", "0000000000000000FFFF00000732A8C0:9C41"}, str(c))
+procnet(tcp="   0: 3832A8C0:BB75 9032A8C0:C81C 03 0:0 0:0 0 0 0 1\n   1: 3832A8C0:BB75 08080808:C81D 01 0:0 0:0 0 0 0 1\n   2: 3832A8C0:BB75 01004064:C81E 01 0:0 0:0 0 0 0 1\n")
+check("14 scan (SYN_RECV) e IP da internet nao acordam; Tailscale (100.64/10) acorda", dd.sunshine_clients() == {"01004064:C81E"}, str(dd.sunshine_clients()))
 
 # 15 monitor virtual ligado ao lado do fisico fora do Away: desliga em poucos segundos; sem fisico aceso nao mexe
 cleanup(); json.dump({"screen_off_method": "disable-output"}, open(f"{T}/cfg.json", "w")); d = new(); heartbeat()
@@ -178,6 +180,8 @@ LOGF("CLIENT CONNECTED", "192.168.50.144: Ping Timeout"); check("17 Ping Timeout
 LOGF("CLIENT CONNECTED", "CLIENT DISCONNECTED"); check("17 CLIENT DISCONNECTED = NAO streaming", dd.streaming() is False)
 LOGF("CLIENT CONNECTED", "Ping Timeout", "CLIENT CONNECTED"); check("17 reconectou depois do timeout = streaming", dd.streaming() is True)
 LOGF("Info qualquer"); check("17 log sem eventos: vale as portas", dd.streaming() is True)
+LOGF("CLIENT CONNECTED", "CLIENT CONNECTED", "192.168.50.144: Ping Timeout"); check("17 dois clientes, um caiu: o outro segue transmitindo", dd.streaming() is True)
+LOGF("CLIENT CONNECTED", "CLIENT DISCONNECTED", "Ping Timeout"); check("17 evento de fim duplicado nao fica negativo", dd.streaming() is False)
 os.remove(M.SUNLOG); check("17 log ausente: vale as portas", dd.streaming() is True)
 open(M.SUNLOG, "w").write(""); open(f"{PN}/udp", "w").write(H)
 
@@ -212,5 +216,14 @@ check("20 so conta player que esta tocando", d.players_playing() == {"org.mpris.
 d.pending = "enter"; d.tick(); PL["org.mpris.MediaPlayer2.brave"] = '"Paused"'; d.tick()
 check("20 player pausado pelo KDE e retomado; o pausado pelo usuario nao", PCALLS == ["org.mpris.MediaPlayer2.brave"], str(PCALLS))
 d.tick(); check("20 nao retoma duas vezes", PCALLS == ["org.mpris.MediaPlayer2.brave"])
+
+# 21 agrupamento de timers e ASPM: chamados ao entrar (conforme config), slack renovado a cada 120 s em Away
+cleanup(); json.dump({"screen_off_method": "dpms", "aspm_in_away": True}, open(f"{T}/cfg.json", "w")); d = new(); heartbeat()
+RC = []; d.act.root = lambda *a: RC.append(a) or True; d.sunshine_clients = lambda: set()
+d.pending = "enter"; d.tick(); check("21 enter chama apply, slack e aspm", [a[0] for a in RC[:3]] == ["apply", "slack", "aspm"], str(RC))
+n = len(RC); d.tick(); check("21 sem renovar antes de 120 s", ("slack",) not in RC[n:])
+d.last_slack -= 121; d.tick(); check("21 renova o slack depois de 120 s", ("slack",) in RC[n:])
+json.dump({"screen_off_method": "dpms", "timer_slack": False}, open(f"{T}/cfg.json", "w")); d.cfg = M.C.load(); d.pending = "leave"; d.tick(); RC.clear()
+d.pending = "enter"; d.tick(); check("21 timer_slack false: nao chama slack nem aspm", ("slack",) not in RC and ("aspm",) not in RC, str(RC))
 
 print("\nFALHAS:", fails if fails else "nenhuma"); sys.exit(1 if fails else 0)

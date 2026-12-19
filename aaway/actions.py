@@ -17,6 +17,7 @@ class Actions:
         self._root_ok, self._root_t, self._ppd_chk = False, 0.0, 0.0
         self.applied = {}        # ultimo valor aplicado por chave (evita repetir/spam)
         self.throttled = set()
+        self.gs_limited = set()  # displays do gamescope com fps limitado por nos
 
     @property
     def have_root(self):
@@ -57,8 +58,34 @@ class Actions:
             for u in units: self.throttle(u, p["cpu_quota"])
         else: self.unthrottle()
         duty = p.get("duty")
-        if duty and 0 < duty < 1 and units: self.limiter.set([x for x in map(self.cgfreeze, units) if x], duty)
-        else: self.limiter.clear()
+        if duty and 0 < duty < 1 and units:
+            # jogo dentro do gamescope: limita o fps nele (sem travadas, menos joules por quadro); resto: congelamento ciclico
+            gs = {u: self.gamescope_display(u) for u in units}
+            want = {d for d in gs.values() if d}
+            for d in self.gs_limited - want: self.gs_fps(d, 0)
+            for d in want - self.gs_limited: self.gs_fps(d, max(5, round(60 * duty / 1.4)))     # duty 0.35 -> 15 fps
+            self.limiter.set([x for x in (self.cgfreeze(u) for u in units if not gs[u]) if x], duty)
+        else: self.limiter.clear(); self.gs_clear()
+
+    def gamescope_display(self, unit):
+        """Nome do socket do gamescope (GAMESCOPE_WAYLAND_DISPLAY) se algum processo da unidade roda dentro dele; '' se nao."""
+        f = self.cgfreeze(unit)
+        if not f: return ""
+        try: pids = open(os.path.join(os.path.dirname(f), "cgroup.procs")).read().split()
+        except OSError: return ""
+        for pid in pids:
+            try:
+                for kv in open(f"/proc/{pid}/environ", "rb").read().split(b"\0"):
+                    if kv.startswith(b"GAMESCOPE_WAYLAND_DISPLAY="): return kv.split(b"=", 1)[1].decode(errors="ignore")
+            except OSError: pass
+        return ""
+    def gs_fps(self, display, fps):
+        r = self.run("env", f"GAMESCOPE_WAYLAND_DISPLAY={display}", "gamescopectl", "debug_set_fps_limit", str(fps))
+        if r.returncode == 0:
+            (self.gs_limited.add if fps else self.gs_limited.discard)(display); self.log(f"gamescope {display}: fps {'limitado a ' + str(fps) if fps else 'livre'}")
+        elif fps == 0: self.gs_limited.discard(display)      # gamescope ja fechou: nada a restaurar
+    def gs_clear(self):
+        for d in list(self.gs_limited): self.gs_fps(d, 0)
 
     def cgfreeze(self, unit):
         """Caminho do cgroup.freeze da unidade (cache); None se a unidade nao existe."""
@@ -80,6 +107,6 @@ class Actions:
 
     def restore(self, ppd):
         """Desfaz tudo: quota, ajustes de root e perfil de energia."""
-        self.limiter.clear(); self.unthrottle(); self.root("rollback")
+        self.limiter.clear(); self.gs_clear(); self.unthrottle(); self.root("rollback")
         for k in ("turbo", "maxperf", "gpu"): self.applied.pop(k, None)
         self.applied.pop("ppd", None); self.ppd_set(ppd)

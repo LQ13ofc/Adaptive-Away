@@ -21,29 +21,56 @@ elif cmd == "status":
 elif cmd == "power":
     secs = float(sys.argv[2]) if len(sys.argv) > 2 else 20.0
     tune = os.environ.get("AWAY_TUNE", "/usr/local/lib/adaptive-away/away-tune")
+    try: ucfg = json.load(open(os.path.expanduser("~/.config/adaptive-away/config.json")))
+    except (OSError, ValueError): ucfg = {}
+    url = ucfg.get("power_meter_url") if isinstance(ucfg.get("power_meter_url"), str) and ucfg.get("power_meter_url", "").startswith(("http://", "https://")) else ""
+    def plug():
+        """Watts da tomada inteligente: procura a primeira chave apower/Power/power numerica no JSON (Tasmota, Shelly gen1/gen2)."""
+        import urllib.request
+        def find(o):
+            if isinstance(o, dict):
+                for k in ("apower", "Power", "power"):
+                    if isinstance(o.get(k), (int, float)) and not isinstance(o.get(k), bool): return float(o[k])
+                o = list(o.values())
+            if isinstance(o, list):
+                for v in o:
+                    r = find(v)
+                    if r is not None: return r
+            return None
+        try:
+            with urllib.request.urlopen(url, timeout=3) as r: return find(json.loads(r.read(65536)))
+        except (OSError, ValueError): return None
     def rapl():
         r = subprocess.run(["sudo", "-n", tune, "power"], capture_output=True, text=True, timeout=10)
-        if r.returncode != 0: print("sem regra sudo para leitura de energia: rode  sudo ./away-root install  de novo"); sys.exit(1)
+        if r.returncode != 0:
+            if url: return time.time(), {}
+            print("sem regra sudo para leitura de energia: rode  sudo ./away-root install  de novo"); sys.exit(1)
         return time.time(), {l.split()[0]: (int(l.split()[1]), int(l.split()[2])) for l in r.stdout.splitlines() if len(l.split()) == 3}
     import glob
     gp = glob.glob(os.environ.get("AWAY_GPU_GLOB", "/sys/class/drm/card*/device/hwmon/hwmon*/power1_average"))
-    t0, e0 = rapl(); gw = []
+    t0, e0 = rapl(); gw, pw, last_plug = [], [], 0.0
     while time.time() - t0 < secs:
         for p in gp:
             try: gw.append(int(open(p).read()) / 1e6)
             except (OSError, ValueError): pass
+        if url and time.time() - last_plug >= 2:
+            last_plug = time.time(); v = plug()
+            if v is not None: pw.append(v)
         time.sleep(0.5)
     t1, e1 = rapl(); dt = t1 - t0
     w = {k: ((e1[k][0] - e0[k][0]) % (e0[k][1] or 1 << 62)) / 1e6 / dt for k in e0 if k in e1}
     gpu = sum(gw) / len(gw) if gw else 0.0
-    try: cfg = json.load(open(os.path.expanduser("~/.config/adaptive-away/config.json"))).get("power_model", {})
-    except (OSError, ValueError): cfg = {}
+    cfg = ucfg.get("power_model", {}) if isinstance(ucfg.get("power_model"), dict) else {}
     other, eff = float(cfg.get("other_w", 26.0)), float(cfg.get("psu_efficiency", 0.85))
     pkg, dram = w.get("package-0", 0.0), w.get("dram", 0.0)
     dc = pkg + dram + gpu + other
     print(f"medido ({dt:.0f} s): CPU pacote {pkg:5.1f} W | RAM {dram:4.1f} W | GPU {gpu:4.1f} W")
     print(f"estimado: resto do PC {other:.0f} W (config power_model.other_w) -> DC {dc:.1f} W -> tomada ~{dc / eff:.0f} W (fonte {eff:.0%})")
-    print(f"WATTS pkg={pkg:.2f} dram={dram:.2f} gpu={gpu:.2f} wall={dc / eff:.1f}")
+    wall = dc / eff
+    if url:
+        if pw: wall = sum(pw) / len(pw); print(f"TOMADA (medido, {len(pw)} leituras): {wall:.1f} W   | resto do PC real ~{wall * eff - pkg - dram - gpu:.0f} W (ajuste power_model.other_w)")
+        else: print(f"tomada: sem leitura de {url} (fora do ar ou formato desconhecido); valendo a estimativa")
+    print(f"WATTS pkg={pkg:.2f} dram={dram:.2f} gpu={gpu:.2f} wall={wall:.1f}")
 elif cmd == "thaw":      # descongela jogos presos (usado pelo ExecStopPost do servico apos uma queda)
     try: paths = json.load(open(f"{RT}/away.frozen"))
     except (OSError, ValueError): paths = []

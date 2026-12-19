@@ -43,7 +43,10 @@ DEFAULTS = {
     "sunshine_end": 5.0,             # s depois que o stream termina para apagar a tela (volta ao Away)
     "respect_inhibitions": True,     # auto-entrada espera apps que inibem a ociosidade (video tocando, etc.)
     "inhibit_ignore": ["claude"],    # apps (regex no caminho/motivo) cuja inibicao e ignorada
+    "power_meter_url": "",           # tomada inteligente com medicao (Tasmota: http://IP/cm?cmnd=Status%208, Shelly: http://IP/rpc/Switch.GetStatus?id=0); vazio = so estimativa
     "power_model": {"other_w": 26.0, "psu_efficiency": 0.85},   # estimativa de tomada: resto do PC (placa, SSDs, ventoinhas, USB) e eficiencia da fonte
+    "timer_slack": True,             # Away: timers dos processos do usuario com folga de 50 ms (acordadas se juntam; precisa da regra sudo)
+    "aspm_in_away": False,           # Away: PCIe ASPM powersave (economiza ~1-3 W; em algumas placas trava a GPU: teste antes)
     "root_tweaks": True,             # SATA ALPM + runtime PM do PCI ao entrar (precisa da regra sudo)
     "virtual_monitor": {"connector": "HDMI-A-2", "mode": "1920x1080@60"},
     "thresholds": {
@@ -104,8 +107,9 @@ def sanitize(cfg):
     for a, b in (("heavy", "moderate"), ("moderate", "light")):       # ordem coerente: pesado > moderado > leve
         for m in ("core", "avg"):
             if th[f"{a}_{m}"] <= th[f"{b}_{m}"]: th[f"{a}_{m}"] = D["thresholds"][f"{a}_{m}"]; th[f"{b}_{m}"] = D["thresholds"][f"{b}_{m}"]
-    for k in ("enabled", "wake_only_physical", "root_tweaks", "respect_inhibitions", "sunshine_wake"):
+    for k in ("enabled", "wake_only_physical", "root_tweaks", "respect_inhibitions", "sunshine_wake", "timer_slack", "aspm_in_away"):
         if not isinstance(cfg.get(k), bool): cfg[k] = D[k]
+    if not (isinstance(cfg.get("power_meter_url"), str) and re.fullmatch(r"https?://[^\s]{1,300}", cfg["power_meter_url"])): cfg["power_meter_url"] = ""
     if cfg.get("screen_off_method") not in ("dpms", "disable-output"): cfg["screen_off_method"] = "dpms"
     vm = cfg["virtual_monitor"]
     if not re.fullmatch(r"[A-Za-z0-9-]+", str(vm.get("connector", ""))): vm["connector"] = D["virtual_monitor"]["connector"]

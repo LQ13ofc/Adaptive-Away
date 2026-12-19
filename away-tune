@@ -2,10 +2,10 @@
 # NAO ligar Wi-Fi power save: o Sunshine do usuario transmite por Wi-Fi e precisa de latencia baixa.
 # away-tune apply|aspm|rollback|status   (precisa de root); gpu-low|gpu-auto: limite da GPU durante jogo em Away
 # Ajustes de repouso reversiveis. Estado em /run (tmpfs): some no reboot, como os proprios ajustes.
-SYS=${AAT_SYS:-/sys}; PROC=${AAT_PROC:-/proc/sys}; RUN=${AAT_RUN:-/run}
+SYS=${AAT_SYS:-/sys}; PROC=${AAT_PROC:-/proc/sys}; RUN=${AAT_RUN:-/run}; PFS=${AAT_PFS:-/proc}
 ST=$RUN/adaptive-away.state
 log() { logger -t adaptive-away "$*"; echo "$*"; }
-if [ "$(id -u)" = 0 ] && [ -n "${AAT_TEST}${AAT_SYS}${AAT_PROC}${AAT_RUN}" ]; then echo "AAT_* so em teste (sem root)"; exit 1; fi
+if [ "$(id -u)" = 0 ] && [ -n "${AAT_TEST}${AAT_SYS}${AAT_PROC}${AAT_RUN}${AAT_PFS}" ]; then echo "AAT_* so em teste (sem root)"; exit 1; fi
 [ "$(id -u)" = 0 ] || [ -n "$AAT_TEST" ] || { echo "rode com sudo"; exit 1; }
 # set <arquivo> <valor>: grava o valor antigo no estado so se a escrita funcionar
 set_val() {
@@ -38,6 +38,7 @@ apply)
   set_val $PROC/vm/dirty_writeback_centisecs 1500
   set_val $PROC/vm/dirty_expire_centisecs 6000     # agrupa escritas: risco = ate ~60 s de dados em queda de energia
   set_val $PROC/vm/stat_interval 10                # contadores do kernel acordam a CPU 10x menos
+  set_val $SYS/module/snd_hda_intel/parameters/power_save 1   # codec de audio dorme apos 1 s sem som; fora do Away volta (sem estalo no uso normal)
   log "apply: $(wc -l < $ST) itens";;
 aspm)
   # separado: pode causar travamento da GPU sob carga. Estado proprio (nao interfere com apply).
@@ -46,6 +47,48 @@ aspm)
   old=$(sed 's/.*\[\(.*\)\].*/\1/' "$P")   # o arquivo mostra "[atual] outras": extrai so o atual
   [ -n "$old" ] || { log "FALHOU aspm: policy ilegivel"; exit 1; }
   echo powersave > "$P" 2>/dev/null && { echo "$old" > "$SA"; log "aspm powersave (era $old)"; } || log "FALHOU aspm";;
+slack|slack-off)
+  # Agrupamento de timers (como o Mac): threads de processos de usuario (uid >= 1000) ganham folga de 50 ms nos timers,
+  # entao acordadas periodicas se juntam. Nada para; so atrasa ate 50 ms. Estado: tid starttime valor_antigo (starttime evita PID reusado).
+  python3 -I - "$1" "$PFS" "$RUN/adaptive-away.slack" <<'PY' || exit 1
+import os, sys
+mode, pfs, stf = sys.argv[1:]; NEW = "50000000"
+def start(t):
+    s = open(f"{pfs}/{t}/stat").read(); return s[s.rindex(")") + 2:].split()[19]
+saved = {}
+try:
+    for l in open(stf):
+        t, st, old = l.split(); saved[t] = (st, old)
+except (OSError, ValueError): pass
+if mode == "slack-off":
+    bad = 0
+    for t, (st, old) in saved.items():
+        try:
+            if start(t) == st: open(f"{pfs}/{t}/timerslack_ns", "w").write(old)
+        except FileNotFoundError: pass          # thread ja terminou: nada a restaurar
+        except OSError: bad += 1
+    if bad: print(f"slack: {bad} threads nao restauradas"); sys.exit(1)
+    try: os.remove(stf)
+    except OSError: pass
+    print(f"slack restaurado ({len(saved)} threads)"); sys.exit(0)
+n = 0
+with open(stf, "a") as out:
+    for p in os.listdir(pfs):
+        if not p.isdigit(): continue
+        try:
+            if os.stat(f"{pfs}/{p}").st_uid < 1000: continue
+            tids = os.listdir(f"{pfs}/{p}/task")
+        except OSError: continue
+        for t in tids:
+            if t in saved: continue
+            try:
+                f = f"{pfs}/{t}/timerslack_ns"; old = open(f).read().strip(); st = start(t)
+                if old == NEW: continue
+                open(f, "w").write(NEW); out.write(f"{t} {st} {old}\n"); saved[t] = (st, old); n += 1
+            except OSError: pass
+print(f"slack: +{n} threads (total {len(saved)})")
+PY
+  ;;
 gpu-low)
   # limita clocks da RX 6600 (jogo com monitor apagado nao precisa de fps alto). Um estado por placa.
   for d in $SYS/class/drm/card*/device; do [ "$(cat $d/vendor 2>/dev/null)" = 0x1002 ] || continue
@@ -71,6 +114,7 @@ rollback)
     [ $f2 = 0 ] && rm -f $RUN/adaptive-away.ps || fail=1
   fi
   gpu_auto || fail=1
+  if [ -f $RUN/adaptive-away.slack ]; then "$0" slack-off >/dev/null || { log "FALHOU rollback slack"; fail=1; }; fi
   if [ -f $RUN/adaptive-away.aspm ]; then
     echo "$(cat $RUN/adaptive-away.aspm)" > $SYS/module/pcie_aspm/parameters/policy 2>/dev/null && rm -f $RUN/adaptive-away.aspm || { log "FALHOU rollback aspm"; fail=1; }
   fi

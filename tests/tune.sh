@@ -1,7 +1,7 @@
 #!/bin/bash
 # away-tune contra uma arvore /sys falsa, com falhas injetadas. Nao toca no sistema real.
 cd "$(dirname "$0")/.."; T=$(mktemp -d); S=$T/sys; P=$T/proc; R=$T/run; mkdir -p $R
-export AAT_TEST=1 AAT_SYS=$S AAT_PROC=$P AAT_RUN=$R; fail=0
+F=$T/pfs; export AAT_TEST=1 AAT_SYS=$S AAT_PROC=$P AAT_RUN=$R AAT_PFS=$F; fail=0
 ok() { if eval "$2"; then echo "ok     $1"; else echo "FALHOU $1"; fail=1; fi; }
 mk() { mkdir -p "$(dirname $1)"; printf '%s\n' "$2" > "$1"; }
 mk $S/class/scsi_host/host0/link_power_management_policy max_performance; mk $S/class/scsi_host/host1/link_power_management_policy max_performance
@@ -46,4 +46,18 @@ rm -rf $S/devices/system/cpu/intel_pstate; mk $S/devices/system/cpu/cpufreq/boos
 ok "boost generico desligado" '[ "$(g $S/devices/system/cpu/cpufreq/boost)" = 0 ]'; ./away-tune rollback >/dev/null 2>&1
 ok "boost restaurado" '[ "$(g $S/devices/system/cpu/cpufreq/boost)" = 1 ]'
 ./away-tune set-maxperf 50 >/dev/null 2>&1; ok "sem intel_pstate: maxperf ignorado sem erro" '[ $? = 0 ]'
+# agrupamento de timers: threads de processo de usuario ganham 50 ms; rollback devolve; PID reusado nao e tocado
+for x in 100 101 102; do mk $F/$x/stat "$x (a b) S 1 1 1 0 -1 0 0 0 0 0 0 0 0 0 20 0 1 0 5$x 0"; mk $F/$x/timerslack_ns 50000; done
+mkdir -p $F/100/task/100 $F/100/task/101 $F/102/task/102; mk $F/102/timerslack_ns 7
+./away-tune slack >/dev/null
+ok "slack: threads (inclusive nao-lider) com 50 ms" '[ "$(g $F/100/timerslack_ns)" = 50000000 ] && [ "$(g $F/101/timerslack_ns)" = 50000000 ] && [ "$(g $F/102/timerslack_ns)" = 50000000 ]'
+mkdir -p $F/100/task/103; mk $F/103/stat "103 (x) S 1 1 1 0 -1 0 0 0 0 0 0 0 0 0 20 0 1 0 9 0"; mk $F/103/timerslack_ns 50000; ./away-tune slack >/dev/null
+ok "slack de novo pega thread nova sem duplicar estado" '[ "$(g $F/103/timerslack_ns)" = 50000000 ] && [ "$(wc -l < $R/adaptive-away.slack)" = 4 ]'
+mk $F/101/stat "101 (reusado) S 1 1 1 0 -1 0 0 0 0 0 0 0 0 0 20 0 1 0 999 0"; mk $F/101/timerslack_ns 123; rm -rf $F/103
+./away-tune rollback >/dev/null 2>&1
+ok "rollback devolve o slack original (102 tinha 7), ignora thread que sumiu e PID reusado" '[ "$(g $F/100/timerslack_ns)" = 50000 ] && [ "$(g $F/102/timerslack_ns)" = 7 ] && [ "$(g $F/101/timerslack_ns)" = 123 ] && [ ! -f $R/adaptive-away.slack ]'
+# audio entra em economia no apply e volta no rollback
+mk $S/module/snd_hda_intel/parameters/power_save 0; ./away-tune apply >/dev/null
+ok "apply: audio power_save=1" '[ "$(g $S/module/snd_hda_intel/parameters/power_save)" = 1 ]'; ./away-tune rollback >/dev/null 2>&1
+ok "rollback: audio power_save=0" '[ "$(g $S/module/snd_hda_intel/parameters/power_save)" = 0 ]'
 rm -rf $T; [ $fail = 0 ] && echo "TUDO OK" || { echo "HA FALHAS"; exit 1; }

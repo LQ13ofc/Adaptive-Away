@@ -1,5 +1,21 @@
 # Changelog
 
+## 1.1.0 (2026-12-19)
+**Removido**
+- Monitor virtual e o modo `disable-output`: a tela agora é só por DPMS. A chave `screen_off_method` é ignorada. Quem usou `stage-virtual on` na 1.0.0: `sudo ./away-root stage-virtual off` e reinicie (o `uninstall` também limpa).
+- Sobras da interface gráfica (campos `icon`/`desc` dos perfis, `config.save`).
+
+**Corrigido**
+- Tela que não apagava depois de reiniciar: o daemon subia sem `WAYLAND_DISPLAY` e o `kscreen-doctor` morria; agora recupera do `systemd --user` ou do socket. Falha ao apagar a tela passa a ir para o log.
+- Processos abertos durante o Away voltam ao timer padrão ao sair (antes herdavam a folga de 50 ms para sempre).
+- Jogo no gamescope com `gamescopectl` antigo ou falhando cai no congelamento em vez de ficar sem limite.
+- D-Bus lento (`busctl` com timeout) não atrasa mais a saída por input físico.
+- Helpers de root não seguem link simbólico no lugar do `away.sock`.
+- Log do Sunshine Flatpak; cliente Moonlight por IPv6 público acorda a tela.
+
+**Adicionado**
+- Runtime PM de SSD e portas SATA no Away; tabela de configuração e dica de BIOS (Package C State Limit) no README.
+
 ## 1.0.0 (2026-12-18)
 Primeira versão estável.
 

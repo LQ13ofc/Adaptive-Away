@@ -26,7 +26,6 @@ check("limites de CPU >= 1", cfg["thresholds"]["heavy_core"] >= 1 and cfg["thres
 check("deny invalido vira literal", all(__import__("re").compile(x) for x in cfg["game_deny"]) and len(cfg["game_deny"]) == 2)
 open(f"{T}/c.json", "w").write("{{{"); C.load(f"{T}/c.json", log=lambda m: None)
 check("JSON quebrado guardado em .bad", os.path.exists(f"{T}/c.json.bad") and not os.path.exists(f"{T}/c.json"))
-C.save(cfg, f"{T}/s.json"); check("save/load ida e volta", C.load(f"{T}/s.json") == cfg)
 
 # ---- choose()
 cfgd = C.load(f"{T}/none.json"); base = {"cpu_avg": 0, "cpu_max": 0, "net_kib": 0, "disk_mib": 0}
@@ -133,6 +132,13 @@ check("gamescope: fps 15 via gamescopectl", ("env", "GAMESCOPE_WAYLAND_DISPLAY=g
 check("gamescope: so o jogo fora do gamescope vai para o congelamento", ("LIMITER", (f"{GS}/nat.scope/cgroup.freeze",)) in gcl)
 n = len(gcl); ag.apply_profile("game", prof, ["gs.scope", "nat.scope"]); check("gamescope: nao repete o comando a cada tick", not any("gamescopectl" in c for c in gcl[n:]))
 ag.restore("performance"); check("gamescope: ao sair do Away volta o fps livre (0)", ("env", "GAMESCOPE_WAYLAND_DISPLAY=gamescope-7", "gamescopectl", "debug_set_fps_limit", "0") in gcl and not ag.gs_limited)
+# gamescopectl falha (versao antiga): esse jogo cai no congelamento em vez de ficar sem limite
+def fgs_bad(*a, timeout=15):
+    if a and a[0] == "env": gcl.append(a); return subprocess.CompletedProcess(a, 1, "", "comando desconhecido")
+    return fgs(*a, timeout=timeout)
+ab = Actions(runner=fgs_bad); ab.limiter.set = lambda paths, duty: gcl.append(("LIMITER", tuple(sorted(paths)))); gcl.clear()
+ab.apply_profile("game", prof, ["gs.scope", "nat.scope"])
+check("gamescope: gamescopectl falhou -> os dois jogos no congelamento", ("LIMITER", tuple(sorted((f"{GS}/gs.scope/cgroup.freeze", f"{GS}/nat.scope/cgroup.freeze")))) in gcl)
 gp.kill(); np_.kill(); shutil.rmtree(GS); AM.CGROOT = "/sys/fs/cgroup"
 
 # ---- WAYLAND_DISPLAY ausente (daemon subiu antes do Plasma) ou velho (KWin reiniciou): recupera

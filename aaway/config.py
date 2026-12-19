@@ -5,32 +5,22 @@ CFG_DIR = os.path.expanduser("~/.config/adaptive-away")
 CFG_PATH = os.environ.get("AWAY_CFG") or os.path.join(CFG_DIR, "config.json")
 
 # Cada perfil: ppd (power-profiles-daemon), turbo (None = nao mexe), max_perf (% intel_pstate, None = nao mexe),
-# gpu ("auto"|"low"|None), cpu_quota (so jogo: limite de CPU da unidade, ex "100%")
+# gpu ("auto"|"low"|None), cpu_quota (so jogo: limite de CPU da unidade, ex "100%"), duty (so jogo: fracao do tempo rodando)
 PROFILES = {
-    "idle":        {"name": "Repouso",            "icon": "weather-clear-night-symbolic",   "ppd": "power-saver", "turbo": False, "max_perf": 50,  "gpu": "low",  "cpu_quota": None,
-                    "desc": "Nada relevante rodando. Consumo mínimo, rede sempre ativa."},
-    "transfer":    {"name": "Transferência",      "icon": "folder-download-symbolic", "ppd": "power-saver", "turbo": False, "max_perf": 60,  "gpu": "low",  "cpu_quota": None,
-                    "desc": "Downloads, sincronização ou backup: rede ocupada, CPU quase parada."},
-    "light":       {"name": "Tarefas leves",      "icon": "utilities-terminal-symbolic",            "ppd": "power-saver", "turbo": False, "max_perf": 70,  "gpu": "low",  "cpu_quota": None,
-                    "desc": "Scripts, serviços e agentes pequenos."},
-    "moderate":    {"name": "Trabalho moderado",  "icon": "applications-engineering-symbolic", "ppd": "balanced",    "turbo": True,  "max_perf": 100, "gpu": "auto", "cpu_quota": None,
-                    "desc": "Compilações e vários agentes ao mesmo tempo."},
-    "heavy":       {"name": "Computação pesada",  "icon": "speedometer-symbolic", "ppd": "performance", "turbo": True,  "max_perf": 100, "gpu": "auto", "cpu_quota": None,
-                    "desc": "Carga alta na CPU: libera toda a potência."},
-    "gpu_compute": {"name": "IA / GPU",           "icon": "applications-science-symbolic",  "ppd": "performance", "turbo": True,  "max_perf": 100, "gpu": "auto", "cpu_quota": None,
-                    "desc": "Inferência ou computação na GPU (não é jogo)."},
-    "game":        {"name": "Jogo limitado",      "icon": "applications-games-symbolic",          "ppd": "power-saver", "turbo": False, "max_perf": 100, "gpu": "low",  "cpu_quota": "100%", "duty": 0.35,
-                    "desc": "Jogo aberto sem ninguém jogando: roda devagar (cerca de 15 a 30 fps)."},
-    "stream":      {"name": "Sunshine (stream)",  "icon": "computer-symbolic",         "ppd": "performance", "turbo": True,  "max_perf": 100, "gpu": "auto", "cpu_quota": None,
-                    "desc": "Alguém está transmitindo pelo Moonlight: desempenho total."},
-    "safe":        {"name": "Seguro",             "icon": "security-high-symbolic",         "ppd": "balanced",    "turbo": True,  "max_perf": 100, "gpu": "auto", "cpu_quota": None,
-                    "desc": "Perfil de emergência: tudo no padrão."},
+    "idle":        {"name": "Repouso",   "ppd": "power-saver", "turbo": False, "max_perf": 50,  "gpu": "low",  "cpu_quota": None},
+    "transfer":    {"name": "Transferência", "ppd": "power-saver", "turbo": False, "max_perf": 60,  "gpu": "low",  "cpu_quota": None},
+    "light":       {"name": "Tarefas leves",            "ppd": "power-saver", "turbo": False, "max_perf": 70,  "gpu": "low",  "cpu_quota": None},
+    "moderate":    {"name": "Trabalho moderado", "ppd": "balanced",    "turbo": True,  "max_perf": 100, "gpu": "auto", "cpu_quota": None},
+    "heavy":       {"name": "Computação pesada", "ppd": "performance", "turbo": True,  "max_perf": 100, "gpu": "auto", "cpu_quota": None},
+    "gpu_compute": {"name": "IA / GPU",  "ppd": "performance", "turbo": True,  "max_perf": 100, "gpu": "auto", "cpu_quota": None},
+    "game":        {"name": "Jogo limitado",          "ppd": "power-saver", "turbo": False, "max_perf": 100, "gpu": "low",  "cpu_quota": "100%", "duty": 0.35},
+    "stream":      {"name": "Sunshine (stream)",         "ppd": "performance", "turbo": True,  "max_perf": 100, "gpu": "auto", "cpu_quota": None},
+    "safe":        {"name": "Seguro",         "ppd": "balanced",    "turbo": True,  "max_perf": 100, "gpu": "auto", "cpu_quota": None},
 }
 # ordem de "potencia" dos perfis por carga (o daemon sobe rapido e desce com cooldown)
 LOAD_ORDER = ["idle", "transfer", "light", "moderate", "heavy"]
 
 DEFAULTS = {
-    "version": 1,
     "enabled": True,
     "auto_enter_minutes": 0,         # 0 = nunca entra sozinho por ociosidade (precisa do helper de input)
     "enter_delay": 20,               # s com a tela apagada POR FORA antes de entrar em Away
@@ -138,12 +128,6 @@ def load(path=CFG_PATH, log=None):
     except Exception as e:
         if log: log(f"config.json com valores inesperados ({e!r}); usando padrao")
         return copy.deepcopy(DEFAULTS)
-
-def save(cfg, path=CFG_PATH):
-    os.makedirs(os.path.dirname(path), exist_ok=True)
-    tmp = f"{path}.{os.getpid()}.tmp"
-    with open(tmp, "w") as f: json.dump(cfg, f, indent=2, ensure_ascii=False); f.flush(); os.fsync(f.fileno())
-    os.replace(tmp, path)   # troca atomica: o daemon nunca le arquivo pela metade
 
 def mtime(path=CFG_PATH):
     try: return os.stat(path).st_mtime

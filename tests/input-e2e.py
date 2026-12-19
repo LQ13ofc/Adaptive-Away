@@ -49,4 +49,13 @@ t0 = ticks(); time.sleep(1.5); used = ticks() - t0
 check(f"helper vivo e sem girar apos HUP ({used} ticks de CPU em 1,5 s)", p.poll() is None and used < 15)
 p.send_signal(signal.SIGTERM); rc = p.wait(5)
 check("SIGTERM: sai e remove o arquivo helper", rc == 0 and not os.path.exists(f"{RUN}/helper"))
+# root nunca segue link no lugar do away.sock
+import importlib.machinery, importlib.util
+_ld = importlib.machinery.SourceFileLoader("awayinput", f"{here}/away-input"); W = importlib.util.module_from_spec(importlib.util.spec_from_loader("awayinput", _ld)); _ld.exec_module(W)
+import socket as _so
+_real = f"{URT}/real.sock"; _s = _so.socket(_so.AF_UNIX, _so.SOCK_DGRAM); _s.bind(_real)
+_lnk = f"{URT}/lnk.sock"; os.symlink(_real, _lnk)
+check("own_socket: socket de verdade aceito, link recusado", W.own_socket(_real) and not W.own_socket(_lnk))
+_s.close()
+
 print("\nFALHAS:", fails or "nenhuma"); sys.exit(1 if fails else 0)

@@ -88,7 +88,7 @@ class Daemon:
         except (OSError, ValueError, IndexError): return None
     def sunshine_connected(self):
         """Portas UDP abertas nao bastam: com o cliente fora (celular saiu do Moonlight) o Sunshine deixa a sessao PAUSADA e as portas
-        continuam abertas. O ultimo evento do log decide: CLIENT CONNECTED = transmitindo; CLIENT DISCONNECTED ou Ping Timeout = pausado.
+        continuam abertas. O log decide contando clientes: CLIENT CONNECTED soma, CLIENT DISCONNECTED ou Ping Timeout subtrai (minimo 0).
         Sem nenhum evento no log (rotacionado/ausente) vale as portas."""
         try:
             st = os.stat(SUNLOG); key = (st.st_mtime_ns, st.st_size)
@@ -127,14 +127,14 @@ class Daemon:
         except (OSError, ValueError, IndexError): return set()
         return out
     def mpris(self, *args):
-        r = subprocess.run(["busctl", "--user", *args], capture_output=True, text=True, timeout=3)
+        # D-Bus lento ou busctl ausente nao pode derrubar o tick (a checagem de input fisico vem depois)
+        try: r = subprocess.run(["busctl", "--user", *args], capture_output=True, text=True, timeout=3)
+        except (OSError, subprocess.TimeoutExpired): return ""
         return r.stdout if r.returncode == 0 else ""
     def players_playing(self):
         """Players MPRIS (Brave/YouTube, Spotify...) que estao tocando agora."""
-        try:
-            names = [l.split()[0] for l in self.mpris("list", "--no-legend", "--no-pager").splitlines() if l.startswith("org.mpris.MediaPlayer2.")]
-            return {n for n in names if '"Playing"' in self.mpris("get-property", n, "/org/mpris/MediaPlayer2", "org.mpris.MediaPlayer2.Player", "PlaybackStatus")}
-        except (OSError, subprocess.TimeoutExpired): return set()
+        names = [l.split()[0] for l in self.mpris("list", "--no-legend", "--no-pager").splitlines() if l.startswith("org.mpris.MediaPlayer2.")]
+        return {n for n in names if '"Playing"' in self.mpris("get-property", n, "/org/mpris/MediaPlayer2", "org.mpris.MediaPlayer2.Player", "PlaybackStatus")}
     def resume_players(self):
         """O KDE pausa os players ao suspender. O Away nao e um suspend: o que tocava continua tocando."""
         for n in list(self.resume):
@@ -185,7 +185,8 @@ class Daemon:
         if self.cfg["aspm_in_away"]: self.act.root("aspm")
         self.last_slack = time.time()
         if by != "external":
-            try: self.screen.off()
+            try:
+                if not self.screen.off(): log("FALHOU apagar o monitor (kscreen-doctor); o Away segue, a tela fica acesa")
             except Exception as e: log(f"ERRO ao apagar monitor ({e!r}); desfazendo"); self.leave("falha ao apagar")
     def leave(self, why, light=False):
         if not light: self.sun_wake = 0.0      # saida pedida pelo usuario (away leave, emergencia, input fisico...): nada de voltar ao Away sozinho depois

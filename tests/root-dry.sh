@@ -12,6 +12,13 @@ AAUSER='bad user' $R install >/dev/null 2>&1; ok "usuario invalido recusado" '[ 
 $R stage-suspend away >/dev/null; ./away-boot; ok "suspend away: drop-in criado" '[ -f $T/etc/systemd/system/systemd-suspend.service.d/10-adaptive-away.conf ] && grep -q away-suspend $T/etc/systemd/system/systemd-suspend.service.d/10-adaptive-away.conf'
 $R stage-suspend original >/dev/null; ./away-boot; ok "suspend original: drop-in removido" '[ ! -f $T/etc/systemd/system/systemd-suspend.service.d/10-adaptive-away.conf ]'
 $R stage-suspend banana >/dev/null 2>&1; ok "stage-suspend invalido recusado" '[ $? != 0 ] || ! $R stage-suspend banana'
+# stage-virtual off (so desfaz a 1.0.0): tira o bloco; on e recusado; sem bloco nao mexe
+echo "virtual=on" >> $T/etc/adaptive-away/desired; $R install >/dev/null 2>&1
+ok "install apaga a chave virtual= da 1.0.0" '! grep -q "^virtual=" $T/etc/adaptive-away/desired'
+{ cat $T/orig; printf '# >>> adaptive-away (monitor virtual) >>>\nKERNEL_CMDLINE[default]+=" video=X:1x1e"\n# <<< adaptive-away <<<\n'; } > $T/etc/default/limine
+$R stage-virtual on >/dev/null 2>&1; ok "stage-virtual on recusado" '[ $? != 0 ] || ! $R stage-virtual on'
+$R stage-virtual off >/dev/null 2>&1; ok "stage-virtual off: Limine volta ao original" 'cmp -s $T/etc/default/limine $T/orig'
+$R stage-virtual off >/dev/null 2>&1; ok "stage-virtual off sem bloco: nada muda" 'cmp -s $T/etc/default/limine $T/orig'
 # sobra do monitor virtual da 1.0.0 no Limine: marcador final ausente => uninstall nao apaga ate o fim do arquivo
 printf '# limine\n# >>> adaptive-away (monitor virtual) >>>\nKERNEL_CMDLINE[default]+=" video=X:1x1e"\nIMPORTANTE=1\n' > $T/etc/default/limine
 $R uninstall >/dev/null 2>&1; ok "uninstall aborta sem remover nada se o Limine nao puder ser limpo" '[ -d $T/usr/local/lib/adaptive-away ] && [ -f $T/etc/sudoers.d/adaptive-away ]'

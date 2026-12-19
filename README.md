@@ -102,6 +102,7 @@ Mede a CPU e a RAM pelo RAPL (exato) e a GPU pelo sensor da placa; o resto do PC
 - Dica: configure no KDE o botão Power/Sleep para "Desligar a tela"; o Away entra sozinho depois de `enter_delay` segundos e sai quando a tela acende.
 
 ## Desfazer
+- Veio da 1.0.0 e ligou o monitor virtual (`stage-virtual on`)? Ele foi removido na 1.1: rode `sudo ~/adaptive-away/away-root stage-virtual off` e reinicie.
 - `away emergency` restaura na hora. `away off` para o daemon.
 - `sudo ~/adaptive-away/away-root uninstall`: reverte os ajustes e a suspensão e remove tudo. Se não conseguir reverter, aborta sem remover nada.
 - Se o daemon cair com o monitor físico desativado, o estado fica em disco e a tela volta ao reiniciar o serviço.

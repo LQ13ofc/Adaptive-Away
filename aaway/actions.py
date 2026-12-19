@@ -18,6 +18,7 @@ class Actions:
         self.applied = {}        # ultimo valor aplicado por chave (evita repetir/spam)
         self.throttled = set()
         self.gs_limited = set()  # displays do gamescope com fps limitado por nos
+        self._gs = {}            # unidade -> display do gamescope ('' = fora dele); cache enquanto a unidade estiver na lista
 
     @property
     def have_root(self):
@@ -60,12 +61,13 @@ class Actions:
         duty = p.get("duty")
         if duty and 0 < duty < 1 and units:
             # jogo dentro do gamescope: limita o fps nele (sem travadas, menos joules por quadro); resto: congelamento ciclico
-            gs = {u: self.gamescope_display(u) for u in units}
-            want = {d for d in gs.values() if d}
+            self._gs = {u: self._gs[u] if u in self._gs else self.gamescope_display(u) for u in units}
+            gs = self._gs; want = {d for d in gs.values() if d}
             for d in self.gs_limited - want: self.gs_fps(d, 0)
             for d in want - self.gs_limited: self.gs_fps(d, max(5, round(60 * duty / 1.4)))     # duty 0.35 -> 15 fps
-            self.limiter.set([x for x in (self.cgfreeze(u) for u in units if not gs[u]) if x], duty)
-        else: self.limiter.clear(); self.gs_clear()
+            # gamescopectl falhou (versao antiga, socket errado): esse jogo cai no congelamento, nunca fica sem limite
+            self.limiter.set([x for x in (self.cgfreeze(u) for u in units if not gs[u] or gs[u] not in self.gs_limited) if x], duty)
+        else: self.limiter.clear(); self.gs_clear(); self._gs = {}
 
     def gamescope_display(self, unit):
         """Nome do socket do gamescope (GAMESCOPE_WAYLAND_DISPLAY) se algum processo da unidade roda dentro dele; '' se nao."""

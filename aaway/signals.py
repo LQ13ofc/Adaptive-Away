@@ -1,5 +1,5 @@
 """Sinais do sistema: CPU, GPU, rede, disco e deteccao de jogo / computacao na GPU. Tudo leitura, sem root."""
-import json, os, re, time
+import os, re, time
 
 def _read(p, default=""):
     try:

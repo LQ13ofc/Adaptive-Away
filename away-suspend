@@ -4,10 +4,12 @@
 # O original continua em /usr/lib/systemd/system/systemd-suspend.service (intocado).
 RUN=${AWAY_USERRT:-/run/user}
 send() { python3 - "$RUN" <<'PY'
-import glob, socket, sys
+import glob, os, socket, stat, sys
 n = 0
 for p in glob.glob(sys.argv[1] + "/*/away.sock"):
     try:
+        st = os.lstat(p)      # root nao segue link: so socket de verdade, do dono da pasta /run/user/UID
+        if not stat.S_ISSOCK(st.st_mode) or st.st_uid != os.lstat(os.path.dirname(p)).st_uid: continue
         s = socket.socket(socket.AF_UNIX, socket.SOCK_DGRAM); s.sendto(b"enter", p); n += 1
     except OSError: pass
 sys.exit(0 if n else 1)

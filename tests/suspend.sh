@@ -15,7 +15,17 @@ open(sys.argv[2], "w").write(s.recv(64).decode())
 PY
 L=$!; sleep 0.5; ./away-suspend send; rc=$?; wait $L
 ok "com away-daemon: socket recebe 'enter' e rc=0" '[ "$(cat $T/got)" = enter ] && [ $rc = 0 ]'
-rm -f $T/u/1000/away.sock; ./away-suspend send; ok "send sem socket vivo: registra erro" 'grep -c "nenhum away-daemon" $T/log | grep -q "^2$"'
+# 2b) away.sock como link simbolico para outro socket: o root NAO segue
+rm -f $T/got $T/u/1000/away.sock
+python3 - $T/alvo.sock $T/got <<'PY' &
+import socket, sys
+s = socket.socket(socket.AF_UNIX, socket.SOCK_DGRAM); s.bind(sys.argv[1]); s.settimeout(3)
+try: open(sys.argv[2], "w").write(s.recv(64).decode())
+except OSError: pass
+PY
+L=$!; sleep 0.5; ln -s $T/alvo.sock $T/u/1000/away.sock; ./away-suspend send; wait $L
+ok "link simbolico no lugar do away.sock: nada enviado" '[ ! -s $T/got ]'
+rm -f $T/u/1000/away.sock; ./away-suspend send; ok "send sem socket vivo: registra erro" 'grep -c "nenhum away-daemon" $T/log | grep -q "^3$"'
 # 3) away power: 5 W constantes, com volta do contador (max 10 J, +5 J/s)
 printf '#!/bin/bash\npython3 - <<PY\nimport time\nt=int(time.time()*5e6)\nfor n,m in (("package-0",10_000_000),("dram",10_000_000)): print(n, t %% m, m)\nPY\n' > $T/bin/tune; chmod +x $T/bin/tune
 printf '#!/bin/bash\nwhile [ "${1#-}" != "$1" ]; do shift; done; exec "$@"\n' > $T/bin/sudo; chmod +x $T/bin/sudo

@@ -184,4 +184,17 @@ d.last_slack -= 121; d.tick(); check("21 renova o slack depois de 120 s", ("slac
 json.dump({"timer_slack": False}, open(f"{T}/cfg.json", "w")); d.cfg = M.C.load(); d.pending = "leave"; d.tick(); RC.clear()
 d.pending = "enter"; d.tick(); check("21 timer_slack false: nao chama slack nem aspm", ("slack",) not in RC and ("aspm",) not in RC, str(RC))
 
+# 22 busctl travando (timeout) durante a retomada de players nao bloqueia a saida por input fisico
+cleanup(); json.dump({"wake_grace": 1}, open(f"{T}/cfg.json", "w")); d = new(); heartbeat(); d.sunshine_clients = lambda: set()
+d.pending = "enter"; d.tick(); d.resume = {"org.mpris.MediaPlayer2.x"}; d.resume_until = time.time() + 12
+_rr = M.subprocess.run
+def _hang(a, **k):
+    if a and a[0] == "busctl": raise subprocess.TimeoutExpired(a, 3)
+    return _rr(a, **k)
+M.subprocess.run = _hang
+try:
+    d.enter_ts -= 5; open(f"{T}/run/last-input", "w").write(f"{time.time():.3f}"); d.tick()
+    check("22 busctl com timeout: input fisico ainda tira do Away", d.mode == "normal", d.mode)
+finally: M.subprocess.run = _rr
+
 print("\nFALHAS:", fails if fails else "nenhuma"); sys.exit(1 if fails else 0)

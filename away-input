@@ -2,7 +2,7 @@
 """away-input (root): marca quando um periferico FISICO (teclado, mouse, controle) envia sinal.
 Ignora dispositivos virtuais (uinput, ex.: o libvirtualhid do Sunshine), sensores de movimento e deriva de analogico.
 Escreve o instante do ultimo input em /run/adaptive-away/last-input (legivel por todos); nao expoe teclas nem posicao."""
-import errno, fcntl, glob, json, os, re, select, signal, socket, struct, sys, time
+import errno, fcntl, glob, json, os, re, select, signal, socket, stat, struct, sys, time
 
 RUNDIR = os.environ.get("AWAY_RUNDIR", "/run/adaptive-away")
 SYS = os.environ.get("AWAY_SYSINPUT", "/sys/class/input")
@@ -58,6 +58,12 @@ class Dev:
             return abs(value - center) > 0.30 * span           # passa de 30% do curso: deriva nao conta
         return False
 
+def own_socket(p):
+    """Socket de verdade, nao link, e do dono da pasta /run/user/UID: o root nunca segue link de outro usuario."""
+    try:
+        st = os.lstat(p); return stat.S_ISSOCK(st.st_mode) and st.st_uid == os.lstat(os.path.dirname(p)).st_uid
+    except OSError: return False
+
 class Watcher:
     def __init__(self):
         os.makedirs(RUNDIR, mode=0o755, exist_ok=True)
@@ -88,6 +94,7 @@ class Watcher:
         """Acorda o daemon na hora (sem esperar o proximo tick de 2 s), mas so se ele estiver em Away: digitando em modo normal nao gera nada."""
         for sock in glob.glob(f"{USERRT}/*/away.sock"):
             try:
+                if not own_socket(sock): continue
                 if json.load(open(os.path.join(os.path.dirname(sock), "away.status"))).get("mode") != "away": continue
                 s = socket.socket(socket.AF_UNIX, socket.SOCK_DGRAM); s.setblocking(False); s.sendto(b"wake", sock); s.close()
             except (OSError, ValueError): pass

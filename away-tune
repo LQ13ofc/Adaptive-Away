@@ -1,6 +1,6 @@
 #!/bin/bash
 # NAO ligar Wi-Fi power save: o Sunshine do usuario transmite por Wi-Fi e precisa de latencia baixa.
-# away-tune apply|aspm|rollback|status   (precisa de root); gpu-low|gpu-auto: limite da GPU durante jogo em Away
+# away-tune apply|aspm|slack|rollback|gpu-low|gpu-auto|set-turbo 0|1|set-maxperf N|power|status   (precisa de root)
 # Ajustes de repouso reversiveis. Estado em /run (tmpfs): some no reboot, como os proprios ajustes.
 SYS=${AAT_SYS:-/sys}; PROC=${AAT_PROC:-/proc/sys}; RUN=${AAT_RUN:-/run}; PFS=${AAT_PFS:-/proc}
 ST=$RUN/adaptive-away.state
@@ -147,5 +147,5 @@ status)
   cat $SYS/class/scsi_host/host*/link_power_management_policy | sort | uniq -c
   cat $SYS/module/pcie_aspm/parameters/policy
   [ -f $ST ] && echo "ativo: $(wc -l < $ST) itens" || echo inativo;;
-  *) echo "uso: $0 apply|aspm|rollback|gpu-low|gpu-auto|set-turbo 0|1|set-maxperf N|power|status" >&2; exit 1;;
+  *) echo "uso: $0 apply|aspm|slack|slack-off|rollback|gpu-low|gpu-auto|set-turbo 0|1|set-maxperf N|power|status" >&2; exit 1;;
 esac

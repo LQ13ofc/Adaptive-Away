@@ -27,6 +27,7 @@ install)
   mkdir -p "$LIB" "$ETC" "$VAR" "$R/etc/systemd/system" "$R/etc/sudoers.d"
   for f in away-tune away-input away-boot away-suspend away-root; do install -o root -g root -m 755 "$SRC/$f" "$LIB/$f" 2>/dev/null || install -m 755 "$SRC/$f" "$LIB/$f" || { echo "falhou ao copiar $f"; exit 1; }; done
   [ -f "$ETC/desired" ] || setdesired suspend original
+  sed -i "/^virtual=/d" "$ETC/desired"      # chave da 1.0.0 (monitor virtual removido)
   cat > "$R/etc/systemd/system/adaptive-away-input.service" <<UNIT
 [Unit]
 Description=Adaptive Away: detecta input fisico (teclado, mouse, controle)
@@ -73,9 +74,14 @@ stage-suspend)
   case "${2:-}" in away|original) ;; *) echo "uso: stage-suspend away|original"; exit 1;; esac
   [ -x "$LIB/away-boot" ] || { echo "instale primeiro"; exit 1; }
   setdesired suspend "$2"; [ -n "$R" ] || "$LIB/away-boot" || { echo "FALHOU ao aplicar a suspensao (veja $VAR/boot.log); nada mudou"; exit 1; }; say "suspensao: $2 (aplicado agora; tambem reaplicado a cada boot)";;
+stage-virtual)
+  # so desfaz: o monitor virtual da 1.0.0 foi removido; tira o video=... do Limine (vale apos reiniciar)
+  [ "${2:-}" = off ] || { echo "uso: stage-virtual off   (o monitor virtual foi removido na 1.1; so da para desfazer)"; exit 1; }
+  grep -qF -- "$BEG" "$LIM" 2>/dev/null || { say "nada a desfazer: sem monitor virtual no Limine"; exit 0; }
+  limine_clean && sys limine-update && say "monitor virtual removido do Limine (vale apos reiniciar)" || { echo "nao consegui limpar o Limine"; exit 1; };;
 status)
   echo "instalado: $([ -x "$LIB/away-root" ] && echo sim || echo nao)"
   echo "suspend desejado: $(getdesired suspend)  aplicado: $([ -f "$R/etc/systemd/system/systemd-suspend.service.d/10-adaptive-away.conf" ] && echo away || echo original)"
   ;;
-*) echo "uso: $0 install|uninstall|status|stage-suspend away|original"; exit 1;;
+*) echo "uso: $0 install|uninstall|status|stage-suspend away|original|stage-virtual off"; exit 1;;
 esac

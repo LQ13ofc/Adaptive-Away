@@ -159,13 +159,28 @@ class Actions:
                 self.throttled.discard(u); self.prev.pop(u, None); self._save()     # falhou: continua na lista para nova tentativa
 
     def release(self):
-        """Devolve cada jogo separado ao cgroup de onde veio (o scope vazio some sozinho)."""
+        """Devolve ao cgroup de origem TODOS os processos do cgroup do jogo (filhos criados no Away inclusive); o scope vazio some sozinho."""
         for pid, orig in list(self.orig_cg.items()):
-            if not os.path.exists(f"/proc/{pid}"): self.orig_cg.pop(pid); self._adopted.discard(pid); continue
-            try:
-                with open(f"{CGROOT}{orig}/cgroup.procs", "w") as f: f.write(pid)
-                self.orig_cg.pop(pid); self._adopted.discard(pid); self.log(f"jogo (pid {pid}) devolvido a {orig.rsplit('/', 1)[-1]}")
-            except OSError as e: self.log(f"FALHOU devolver o jogo (pid {pid}) a {orig}: {e}")
+            f = self._cg.get(f"away-game-{pid}.scope") or self.cgfreeze(f"away-game-{pid}.scope")
+            try: procs = open(os.path.join(os.path.dirname(f), "cgroup.procs")).read().split() if f else []
+            except OSError: procs = []      # scope ja sumiu: o jogo fechou
+            ok = True
+            parent, name = orig.rsplit("/", 1)
+            if procs and not os.path.isdir(f"{CGROOT}{orig}") and name.endswith(".scope"):
+                # scope de origem (terminal, launcher...) sumiu ao ficar vazio: recria com o mesmo nome e slice, ja com o jogo dentro
+                r = self.run("busctl", "--user", "call", "org.freedesktop.systemd1", "/org/freedesktop/systemd1", "org.freedesktop.systemd1.Manager",
+                             "StartTransientUnit", "ssa(sv)a(sa(sv))", name, "fail", "2", "PIDs", "au", str(len(procs)), *procs,
+                             "Slice", "s", parent.rsplit("/", 1)[-1], "0")
+                if r.returncode == 0: procs = []; self.log(f"jogo (pid {pid}) devolvido a {name} (recriado)")
+                else: ok = False; self.log(f"FALHOU recriar {name} para devolver o jogo: {r.stderr.strip()[:80]}")
+            for p in procs:
+                try:
+                    with open(f"{CGROOT}{orig}/cgroup.procs", "w") as out: out.write(p)
+                except OSError as e:
+                    if os.path.exists(f"/proc/{p}"): ok = False; self.log(f"FALHOU devolver o processo {p} a {orig}: {e}")
+            if ok:
+                self.orig_cg.pop(pid); self._adopted.discard(pid); self._cg.pop(f"away-game-{pid}.scope", None)
+                if procs: self.log(f"jogo (pid {pid}, {len(procs)} processo(s)) devolvido a {orig.rsplit('/', 1)[-1]}")
         self._save()
 
     def verify(self, ppd):

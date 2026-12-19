@@ -16,6 +16,8 @@
 
 - Volta exata: valor de antes de cada ajuste guardado em arquivo e devolvido exatamente (cota/peso de CPU anteriores, jogo de volta ao cgroup de origem, GPU com empurrão low → valor salvo), relido e comparado depois; falha é refeita e registrada, e o arquivo sobrevive a queda do daemon.
 
+- Compatível com qualquer jogo/launcher: detecção por processo (não por unidade), `fdinfo` de qualquer driver (AMD, Intel), gamescope e desktop excluídos; jogo leve que oscila perto de 0% de GPU segue sendo varrido; a volta devolve todos os processos do jogo e recria o scope de origem se ele sumiu.
+
 ## 1.1.0 (2026-12-19)
 **Removido**
 - Monitor virtual e o modo `disable-output`: a tela agora é só por DPMS. A chave `screen_off_method` é ignorada. Quem usou `stage-virtual on` na 1.0.0: `sudo ./away-root stage-virtual off` e reinicie (o `uninstall` também limpa).

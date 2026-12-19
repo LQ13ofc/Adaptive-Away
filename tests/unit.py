@@ -92,6 +92,19 @@ fproc(501, SU, "longshot-game", 5 * 10**8); fproc(502, SU, "sunshine", 5 * 10**8
 fproc(505, ST, "steamwebhelper", 5 * 10**8); fproc(506, ST, "SteamWorldDig.e", 5 * 10**8)
 gfx, _ = G.scan()
 check("jogo no cgroup do Sunshine/Steam vira pid:N; Sunshine, steamwebhelper e filhos de outro app excluido nao", set(gfx) == {"pid:501", "pid:506", "away-game-9.scope"})
+# qualquer launcher e qualquer driver: jogo pelo Konsole conta; gamescope nao; Intel (i915, motor "render") conta; app inteiro excluido nao
+P2 = f"{T}/proc2"
+def fp2(pid, unit, comm, ns, eng="gfx", drv="amdgpu"):
+    d = f"{P2}/{pid}"; os.makedirs(f"{d}/fdinfo", exist_ok=True)
+    open(f"{d}/cgroup", "w").write(f"0::/user.slice/user-1000.slice/user@1000.service/app.slice/{unit}\n"); open(f"{d}/comm", "w").write(comm + "\n")
+    open(f"{d}/fdinfo/7", "w").write(f"drm-driver:\t{drv}\ndrm-client-id:\t{pid}\ndrm-engine-{eng}:\t{ns} ns\n")
+CASES = [(601, "app-org.kde.konsole-12.scope", "Game.x86_64", "gfx", "amdgpu"), (602, "app-gamescope-3.scope", "gamescope-wl", "gfx", "amdgpu"),
+         (603, "app-x.scope", "portal2_linux", "render", "i915"), (604, "app-com.anthropic.Claude-1.scope", "disclaimer", "gfx", "amdgpu")]
+for pid, u, c, e, dv in CASES: fp2(pid, u, c, 0, e, dv)
+G2 = GpuClients(["konsole", "anthropic"], proc=P2, uid=os.getuid()); G2.scan(); G2.t -= 1
+for pid, u, c, e, dv in CASES: fp2(pid, u, c, 5 * 10**8, e, dv)
+g2, _ = G2.scan()
+check("jogo pelo Konsole e GPU Intel contam; gamescope e app excluido inteiro nao", set(g2) == {"pid:601", "pid:603"} and g2["pid:603"] > 40)
 from aaway.actions import Actions as A2
 calls2 = []
 def fr(*a, timeout=15): calls2.append(a); return subprocess.CompletedProcess(a, 0, "", "")
@@ -107,6 +120,7 @@ import aaway.actions as AM2
 check("usec_pct: 1s=100%, 500ms=50%, 2.5s=250%, infinity=sem limite", [AM2.usec_pct(x) for x in ("1s", "500ms", "2.5s", "infinity")] == ["100%", "50%", "250%", ""])
 SF = f"{T}/before.json"; PR = {"u.scope": ("500ms", "50")}; SP = []
 def fr2(*a, timeout=15):
+    if a[:3] == ("systemctl", "--user", "show") and "ControlGroup" in a: return subprocess.CompletedProcess(a, 0, f"/{a[-1]}\n", "")
     if a[:3] == ("systemctl", "--user", "show"): q, w = PR[a[-1]]; return subprocess.CompletedProcess(a, 0, f"CPUQuotaPerSecUSec={q}\nCPUWeight={w}\n", "")
     if a[:3] == ("systemctl", "--user", "set-property"):
         SP.append(a[4:]); kv = dict(x.split("=", 1) for x in a[5:])
@@ -119,8 +133,19 @@ check("foto sobrevive a queda: unidade segue marcada para devolver", y.throttled
 y.unthrottle(); check("volta devolve EXATAMENTE a cota/peso de antes (50%, 50), nao o padrao", SP[-1] == ("u.scope", "CPUQuota=50%", "CPUWeight=50") and PR["u.scope"] == ("500ms", "50"))
 check("tudo devolvido: foto apagada", not os.path.exists(SF) and not y.throttled)
 CG = f"{T}/cgx"; os.makedirs(f"{CG}/orig.service", exist_ok=True); open(f"{CG}/orig.service/cgroup.procs", "w").write("")
-AM2.CGROOT = f"{T}/cgx"; z = AM2.Actions(runner=fr2, state_file=SF); me = str(os.getpid()); z.orig_cg[me] = "/orig.service"; z.release()
-check("release devolve o jogo ao cgroup de origem", open(f"{CG}/orig.service/cgroup.procs").read() == me and not z.orig_cg)
+AM2.CGROOT = f"{T}/cgx"; z = AM2.Actions(runner=fr2, state_file=SF); me = str(os.getpid())
+os.makedirs(f"{CG}/away-game-{me}.scope", exist_ok=True); open(f"{CG}/away-game-{me}.scope/cgroup.procs", "w").write(f"{me}\n{os.getppid()}\n")
+MOVED = []; real_open = open
+class Rec:
+    def __init__(s, path): s.path = path
+    def __enter__(s): return s
+    def __exit__(s, *e): return False
+    def write(s, v): MOVED.append((s.path, v))
+import builtins
+builtins.open = lambda f, m="r", *a, **k: Rec(f) if m == "w" and str(f).endswith("orig.service/cgroup.procs") else real_open(f, m, *a, **k)
+try: z.orig_cg[me] = "/orig.service"; z.release()
+finally: builtins.open = real_open
+check("release devolve TODOS os processos do jogo (principal e filho) ao cgroup de origem", [v for _, v in MOVED] == [me, str(os.getppid())] and not z.orig_cg)
 z.orig_cg["999999999"] = "/orig.service"; z.release(); check("release: jogo que fechou e esquecido", not z.orig_cg)
 AM2.CGROOT = "/sys/fs/cgroup"
 w2 = AM2.Actions(runner=fr2, state_file=SF); w2.throttled.add("v.scope"); w2.orig_cg["1"] = "/a"

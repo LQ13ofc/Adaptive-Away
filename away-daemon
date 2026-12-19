@@ -321,7 +321,7 @@ class Daemon:
         t = self.cfg["thresholds"]
         games = [u for u, b in gfx.items() if b >= t["game_gpu"]]
         compute = [u for u, b in comp.items() if b >= t["compute_gpu"] and gfx.get(u, 0) < t["game_gpu"]]
-        self._gpu_seen = bool(games or compute)
+        self._gpu_seen = bool(games or compute or self.gpu.prev)     # candidato com GPU visto: segue varrendo (jogo leve oscila perto de 0%)
         want = choose(sig, self.cfg, games, compute, streaming)
         cur = self.profile
         order = C.LOAD_ORDER

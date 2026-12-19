@@ -51,15 +51,20 @@ class Sampler:
         self.t, self.cpu, self.net, self.disk = now, cpu, net, disk
         return s
 
-# unidades que lancam jogos dentro do proprio cgroup (Sunshine, Steam): o processo do jogo conta sozinho, como "pid:N";
-# os processos do proprio cliente (nome exato) nunca, senao congelar o "jogo" congelaria o Sunshine ou os downloads da Steam
-HOST = re.compile(r"sunshine|steam", re.I)
-HOST_SELF = {"sunshine", "steam", "steamwebhelper"}
+# Decisao POR PROCESSO (nao por unidade): o jogo pode vir do Steam, Sunshine, terminal, Lutris, Heroic, Bottles, Flatpak...
+# e a unidade dele tambem tem o launcher (que nao pode congelar). Cada processo que usa a GPU conta sozinho, como "pid:N",
+# menos o desktop e apps conhecidos (pelo nome do processo ou do executavel). O gamescope fica de fora: o limite dele e por fps.
+DESK = re.compile(r"plasmashell|kwin|xwayland|xdg-desktop|kded|krunner|ksmserver|kscreen|polkit|sddm|spectacle|systemsettings|"
+                  r"gamescope|steamwebhelper|^steam$|sunshine|pipewire|wireplumber|kdeconnect|baloo|claude|electron", re.I)
+# unidades de launcher: os filhos podem ser jogos, entao a exclusao pela unidade nao vale para elas (so pelo processo)
+HOST = re.compile(r"sunshine|steam|konsole|terminal|alacritty|kitty|foot|wezterm|ghostty|lutris|heroic|bottles|itch|minigalaxy|prism|retroarch", re.I)
+GFX_ENG = re.compile(r"drm-engine-(gfx|render|rcs\d*|3d|graphics|gr):\s*(\d+) ns")     # amdgpu: gfx; i915: render; xe: rcs
+CMP_ENG = re.compile(r"drm-engine-(compute|ccs\d*):\s*(\d+) ns")
 
 class GpuClients:
-    """Uso da GPU AMD por unidade systemd (fdinfo drm-engine-gfx / compute). Estado entre chamadas."""
+    """Uso da GPU por processo (fdinfo drm-engine-*, qualquer driver que exponha), chave 'pid:N' ou 'away-game-N.scope'."""
     def __init__(self, deny, proc="/proc", uid=None):
-        self.deny = re.compile("|".join(list(deny) + ["pipewire", "wireplumber", "xdg-desktop", "session", "dbus", "kdeconnect"]), re.I)      # unidades vem com maiusculas (app-dev.lizardbyte.app.Sunshine.service)
+        self.deny = re.compile("|".join(list(deny) or ["$^"]), re.I)
         self.proc, self.uid = proc, os.getuid() if uid is None else uid
         self.prev, self.t = {}, time.monotonic()
     def scan(self):
@@ -67,21 +72,25 @@ class GpuClients:
         for pid in filter(str.isdigit, os.listdir(self.proc)):
             try:
                 if os.stat(f"{self.proc}/{pid}").st_uid != self.uid: continue
-                unit = _read(f"{self.proc}/{pid}/cgroup").strip().split("/")[-1]
-                if not unit.startswith(("app-", "away-game-")): continue      # away-game-N.scope: jogo ja separado do Sunshine
-                if HOST.search(unit):
-                    if _read(f"{self.proc}/{pid}/comm").strip().lower() in HOST_SELF: continue
-                    unit = f"pid:{pid}"
-                elif self.deny.search(unit): continue
-                seen = set()
-                for fd in os.listdir(f"{self.proc}/{pid}/fdinfo"):
+                fds = os.listdir(f"{self.proc}/{pid}/fdinfo")
+                cg = _read(f"{self.proc}/{pid}/cgroup").strip(); unit = cg.split("/")[-1]
+                if "user@" not in cg and "/user.slice/" not in cg: continue     # fora do gerenciador do usuario: nao da para separar
+                if not unit.startswith("away-game-") and not HOST.search(unit) and self.deny.search(unit): continue      # app conhecido inteiro (navegador...)
+                key = unit if unit.startswith("away-game-") else f"pid:{pid}"
+                seen = set(); named = False
+                for fd in fds:
                     t = _read(f"{self.proc}/{pid}/fdinfo/{fd}")
-                    if "drm-driver:\tamdgpu" not in t: continue
+                    if "drm-client-id" not in t: continue
+                    if not named:       # nome so e lido em quem usa a GPU (barato para o resto)
+                        named = True; comm = _read(f"{self.proc}/{pid}/comm").strip()
+                        try: exe = os.path.basename(os.readlink(f"{self.proc}/{pid}/exe"))
+                        except OSError: exe = ""
+                        if DESK.search(comm) or DESK.search(exe) or self.deny.search(comm) or self.deny.search(exe): break
                     cid = re.search(r"drm-client-id:\s*(\d+)", t)
-                    g = re.search(r"drm-engine-gfx:\s*(\d+) ns", t); c = re.search(r"drm-engine-compute:\s*(\d+) ns", t)
                     if cid and cid.group(1) not in seen:
-                        seen.add(cid.group(1)); cur[f"{unit}|{pid}|{cid.group(1)}"] = (int(g.group(1)) if g else 0, int(c.group(1)) if c else 0)
-            except (OSError, IndexError): continue
+                        seen.add(cid.group(1))
+                        cur[f"{key}|{pid}|{cid.group(1)}"] = (sum(int(v) for _, v in GFX_ENG.findall(t)), sum(int(v) for _, v in CMP_ENG.findall(t)))
+            except (OSError, IndexError, ValueError): continue
         now = time.monotonic(); dt = now - self.t
         if dt > 10: self.prev = {}   # estado velho subestima o uso
         dt = max(dt, 0.001); gfx, comp = {}, {}

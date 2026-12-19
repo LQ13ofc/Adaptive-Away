@@ -112,7 +112,9 @@ class Daemon:
             return False
         return True
     def sunshine_clients(self):
-        """Conexoes (cliente:porta) recentes (ativas ou TIME-WAIT, ~60 s) nas portas HTTP/HTTPS do Sunshine (47984/47989); loopback ignorado.
+        """Conexoes (cliente:porta) recentes (ativas ou TIME-WAIT, ~60 s) na porta HTTPS do Sunshine (47984); loopback ignorado.
+        So HTTPS: o /launch e o /resume (Jogar) vao por ela; o Moonlight aberto no celular consulta o PC sem parar pela HTTP (47989),
+        e contar essa acendia a tela sem ninguem pedir.
         Cada conexao nova tem porta de origem nova, entao um cliente que ja apareceu antes de entrar em Away ainda e detectado.
         Le /proc/net/tcp e tcp6 (sem criar processo). Enderecos ficam em hex; so a comparacao e o filtro de loopback importam."""
         out = set()
@@ -121,7 +123,7 @@ class Daemon:
                 for l in open(f"{PROCNET}/{f}").read().splitlines()[1:]:
                     c = l.split()
                     if len(c) < 4 or c[3] == "0A": continue                       # 0A = LISTEN
-                    if int(c[1].rsplit(":", 1)[1], 16) not in (47984, 47989): continue
+                    if int(c[1].rsplit(":", 1)[1], 16) != 47984: continue
                     if c[3] == "03": continue                                      # SYN_RECV: scan de porta / handshake incompleto
                     if not lan_peer(c[2].rsplit(":", 1)[0]): continue              # so rede local/VPN acorda; loopback e internet nao
                     out.add(c[2])

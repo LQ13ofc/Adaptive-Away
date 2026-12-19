@@ -47,7 +47,7 @@ Configuração em `~/.config/adaptive-away/config.json` (recarrega sozinha). Cam
 | `wake_grace` | 10 | s após entrar em que input físico é ignorado (clique em Suspender) |
 | `auto_enter_minutes` | 0 | entra sozinho após N min sem input (0 = desligado) |
 | `enter_delay` | 20 | s de tela apagada por fora até entrar em Away |
-| `sunshine_wake` / `sunshine_idle` / `sunshine_end` | true / 60 / 5 | acende a tela para o Moonlight; volta ao Away se não transmitir / após o stream acabar |
+| `sunshine_wake` / `sunshine_idle` / `sunshine_end` | true / 20 / 5 | acende a tela para o Moonlight; volta ao Away se não transmitir / após o stream acabar |
 | `timer_slack` | true | timers dos seus programas com folga de 50 ms no Away (menos acordadas) |
 | `aspm_in_away` | false | PCIe ASPM `powersave` no Away (~1-3 W; teste antes: em algumas placas trava a GPU) |
 | `rgb_profile` | "" | Nome de um perfil do OpenRGB: no Away todo o RGB (placa, cooler) apaga; ao sair carrega esse perfil. Vazio = não mexe. Crie o perfil no OpenRGB com a iluminação que você quer e salve (ex.: `normal`) |
@@ -67,10 +67,10 @@ Configuração em `~/.config/adaptive-away/config.json` (recarrega sozinha). Cam
 | Sem input físico por `auto_enter_minutes` (0 = desligado) e sem inibição | entra (modo `auto`) |
 | Input físico (teclado/mouse/controle) depois de `wake_grace` s (10) | sai |
 | `away leave`, `away emergency`, `away off` ou parar o serviço | sai e cancela qualquer retorno automático |
-| Conexão nova do Moonlight (portas 47984/47989) | pausa: acende a tela e espera o stream |
+| Conexão nova do Moonlight na porta HTTPS 47984 (o Jogar) | pausa: acende a tela e espera o stream. As consultas do app pela HTTP 47989 e as conexões com a sessão pausada não acendem |
 | Sessão do Sunshine ativa (log: `CLIENT CONNECTED` e portas UDP abertas) | continua pausado, nunca volta ao Away |
 | Sessão pausada/encerrada (`Ping Timeout` ou `CLIENT DISCONNECTED` no log) | volta ao Away `sunshine_end` s (5) depois, sem importar que as portas UDP continuam abertas |
-| Cliente só consultou e não transmitiu | volta ao Away em `sunshine_idle` s (60) |
+| Cliente só consultou e não transmitiu | volta ao Away em `sunshine_idle` s (20) |
 | Input físico depois da pausa | fica acordado; não volta sozinho |
 
 ## Sunshine com a tela apagada

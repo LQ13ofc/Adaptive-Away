@@ -127,8 +127,8 @@ procnet(udp="lixo\n\n   \n   1: sem_dois_pontos\n"); check("14 /proc/net malform
 procnet(tcp="   0: 3832A8C0:BB75 9032A8C0:C81B 06 0:0 0:0 0 0 0 1\n   1: 3832A8C0:BB70 0732A8C0:9C40 01 0:0 0:0 0 0 0 1\n   2: 0100007F:BB75 0100007F:1388 01 0:0 0:0 0 0 0 1\n   3: 00000000:BB75 00000000:0000 0A 0:0 0:0 0 0 0 1\n   4: 0100007F:1F90 0100007F:1389 01 0:0 0:0 0 0 0 1\n",
         tcp6="   0: 00000000000000000000000001000000:BB75 00000000000000000000000001000000:1 01 0:0 0:0 0 0 0 1\n   1: 0000000000000000FFFF00003832A8C0:BB70 0000000000000000FFFF00000732A8C0:9C41 06 0:0 0:0 0 0 0 1\n")
 c = dd.sunshine_clients()
-check("14 clientes: LAN conta (TIME-WAIT e ESTAB); loopback v4/v6, LISTEN e outras portas nao", c == {"9032A8C0:C81B", "0732A8C0:9C40", "0000000000000000FFFF00000732A8C0:9C41"}, str(c))
-procnet(tcp="   0: 3832A8C0:BB75 9032A8C0:C81C 03 0:0 0:0 0 0 0 1\n   1: 3832A8C0:BB75 08080808:C81D 01 0:0 0:0 0 0 0 1\n   2: 3832A8C0:BB75 01004064:C81E 01 0:0 0:0 0 0 0 1\n")
+check("14 clientes: HTTPS 47984 da LAN conta (TIME-WAIT e ESTAB); consulta HTTP 47989, loopback, LISTEN e outras portas nao", c == {"0732A8C0:9C40", "0000000000000000FFFF00000732A8C0:9C41"}, str(c))
+procnet(tcp="   0: 3832A8C0:BB70 9032A8C0:C81C 03 0:0 0:0 0 0 0 1\n   1: 3832A8C0:BB70 08080808:C81D 01 0:0 0:0 0 0 0 1\n   2: 3832A8C0:BB70 01004064:C81E 01 0:0 0:0 0 0 0 1\n")
 check("14 IPv6 publico (provedor) acorda; ::1 nao", M.lan_peer("0000280400000000000000000000AB01") and not M.lan_peer("00000000000000000000000001000000"))
 check("14 scan (SYN_RECV) e IP da internet nao acordam; Tailscale (100.64/10) acorda", dd.sunshine_clients() == {"01004064:C81E"}, str(dd.sunshine_clients()))
 

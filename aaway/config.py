@@ -28,7 +28,7 @@ DEFAULTS = {
     "wake_only_physical": True,      # sai do Away so por teclado/mouse/controle fisico (precisa do helper)
     "wake_grace": 10.0,              # s ignorados logo apos entrar (o clique em Suspender e a mao no mouse nao podem acordar)
     "sunshine_wake": True,           # Away: cliente Moonlight conectando acende o monitor ANTES do Sunshine testar a captura
-    "sunshine_idle": 60.0,           # s esperando o stream comecar depois de acender a tela; sem stream, volta ao Away
+    "sunshine_idle": 20.0,           # s esperando o stream comecar depois de acender a tela; sem stream, volta ao Away
     "sunshine_end": 5.0,             # s depois que o stream termina para apagar a tela (volta ao Away)
     "respect_inhibitions": True,     # auto-entrada espera apps que inibem a ociosidade (video tocando, etc.)
     "inhibit_ignore": ["claude"],    # apps (regex no caminho/motivo) cuja inibicao e ignorada

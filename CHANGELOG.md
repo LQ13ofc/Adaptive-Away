@@ -4,6 +4,8 @@
 - RGB apagado no Away pelo OpenRGB (`rgb_profile`: perfil carregado ao sair).
 - Botão Suspender: o Away entra na hora, e não 10 s depois. O logind avisa o "sono" e o KWin desliga e religa o vídeo; antes a área de trabalho reaparecia por segundos até o Away apagar.
 
+- Tela que acendia sozinha: só a conexão HTTPS (47984, usada pelo Jogar) acorda o Away; as consultas do Moonlight pela HTTP e com a sessão pausada não. `sunshine_idle` 60 para 20 s.
+
 ## 1.1.0 (2026-12-19)
 **Removido**
 - Monitor virtual e o modo `disable-output`: a tela agora é só por DPMS. A chave `screen_off_method` é ignorada. Quem usou `stage-virtual on` na 1.0.0: `sudo ./away-root stage-virtual off` e reinicie (o `uninstall` também limpa).

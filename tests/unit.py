@@ -74,6 +74,9 @@ check("ppd: segunda chamada dentro de 30 s nao gasta subprocesso", len(cl) == n)
 cur["v"] = "performance"; a2._ppd_chk = 0; a2.ppd_set("power-saver")
 check("ppd: troca externa detectada e reaplicada", cur["v"] == "power-saver")
 
+from aaway.signals import GpuClients
+check("game_deny sem diferenciar maiusculas: Sunshine (Flatpak) nao e jogo", GpuClients(["sunshine"]).deny.search("app-dev.lizardbyte.app.Sunshine.service") is not None)
+
 # ---- RGB no Away (OpenRGB): so com rgb_profile; apagar e acender em ordem
 d = M.Daemon(); calls = []; real_popen = M.subprocess.Popen
 class FakeP:

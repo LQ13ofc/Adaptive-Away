@@ -54,7 +54,7 @@ class Sampler:
 class GpuClients:
     """Uso da GPU AMD por unidade systemd (fdinfo drm-engine-gfx / compute). Estado entre chamadas."""
     def __init__(self, deny, proc="/proc", uid=None):
-        self.deny = re.compile("|".join(list(deny) + ["pipewire", "wireplumber", "xdg-desktop", "session", "dbus", "kdeconnect"]))
+        self.deny = re.compile("|".join(list(deny) + ["pipewire", "wireplumber", "xdg-desktop", "session", "dbus", "kdeconnect"]), re.I)      # unidades vem com maiusculas (app-dev.lizardbyte.app.Sunshine.service)
         self.proc, self.uid = proc, os.getuid() if uid is None else uid
         self.prev, self.t = {}, time.monotonic()
     def scan(self):

@@ -72,7 +72,7 @@ class Daemon:
         for f in (F_SOCK, F_CMD):        # comando velho gravado com o daemon parado nao pode disparar ao subir
             try: os.remove(f)
             except OSError: pass
-        self._rgb = self._cool = None
+        self._procs, self._next = {}, {}       # RGB/refrigeracao: processo rodando e o proximo pedido na fila (por tipo)
         self._quiet = False
         self.sock = socket.socket(socket.AF_UNIX, socket.SOCK_DGRAM); self.sock.bind(F_SOCK)   # comandos do `away` chegam aqui, sem polling
 
@@ -267,21 +267,27 @@ class Daemon:
         prof = self.cfg["rgb_profile"]
         if not prof: return
         # shortcut: o OpenRGB aberto (GUI) pode reescrever as cores por cima; se isso acontecer, falar com o servidor via --client
-        self._rgb = self.spawn(self._rgb, ["openrgb", "--noautoconnect", *(["-p", prof] if on else ["-m", "direct", "-c", "000000"])], "RGB")
+        self.spawn("RGB", ["openrgb", "--noautoconnect", *(["-p", prof] if on else ["-m", "direct", "-c", "000000"])])
 
     def cool(self, quiet):
         """cool_cmd (ex.: aio-cool): 'quiet' no Repouso; sem argumento volta a refrigeracao normal (carga no Away ou saida)."""
-        if self.cfg["cool_cmd"]: self._cool = self.spawn(self._cool, [self.cfg["cool_cmd"], *(["quiet"] if quiet else [])], "refrigeracao")
+        if self.cfg["cool_cmd"]: self.spawn("refrigeracao", [self.cfg["cool_cmd"], *(["quiet"] if quiet else [])])
 
-    def spawn(self, prev, argv, what):
-        if prev and prev.poll() is None:      # um por vez: ligar e desligar fora de ordem deixaria o estado errado
-            try: prev.wait(5)
-            except subprocess.TimeoutExpired: prev.kill()
-        try: return subprocess.Popen(argv, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
+    def spawn(self, what, argv):
+        """Um por tipo e em ordem (apagar e acender trocados deixaria o estado errado), sem nunca esperar: o tick nao pode travar
+        (o OpenRGB leva segundos detectando aparelhos). Com o anterior rodando, o pedido vai para a fila; so o ultimo vale."""
+        p = self._procs.get(what)
+        if p and p.poll() is None: self._next[what] = argv; return
+        self._next.pop(what, None)
+        try: self._procs[what] = subprocess.Popen(argv, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
         except OSError as e: log(f"FALHOU {what} ({e!r}): {argv[0]} instalado?")
+    def run_next(self):
+        for what, argv in list(self._next.items()):
+            if self._procs[what].poll() is not None: self.spawn(what, argv)
 
     # ---------- um tick ----------
     def tick(self):
+        if self._next: self.run_next()
         if C.mtime() != self.cfg_t: self.cfg, self.cfg_t = C.load(log=log), C.mtime(); self.gpu = GpuClients(self.cfg["game_deny"]); log("configuracao recarregada")
         cmd, self.pending = self.pending, ""
         try: cmd = cmd or open(F_CMD).read().strip(); os.remove(F_CMD)   # arquivo = compatibilidade (testes, scripts)

@@ -263,11 +263,21 @@ os.path.exists(M.SUNLOG) and os.remove(M.SUNLOG)
 
 # 27 refrigeracao silenciosa (cool_cmd): quiet so no Repouso, normal com carga e na saida; config invalida desliga
 cleanup(); json.dump({"cool_cmd": "/bin/true"}, open(f"{T}/cfg.json", "w")); d = new(); heartbeat(); d.sunshine_clients = lambda: set()
-CC = []; d.spawn = lambda prev, argv, what: CC.append(argv[1:]); d.sampler.sample = lambda: {"cpu_avg": 0, "cpu_max": 1, "gpu": 0, "net_kib": 0, "disk_mib": 0}
+CC = []; d.spawn = lambda what, argv: CC.append(argv[1:]); d.sampler.sample = lambda: {"cpu_avg": 0, "cpu_max": 1, "gpu": 0, "net_kib": 0, "disk_mib": 0}
 d.pending = "enter"; d.tick(); d.profile = "idle"; d.tick(); check("27 Repouso: quiet", CC == [["quiet"]], str(CC))
 d.tick(); check("27 sem repetir a cada tick", CC == [["quiet"]], str(CC))
 d.profile = "light"; d.tick(); check("27 carga no Away: volta ao normal", CC[-1] == [], str(CC))
 d.profile = "idle"; d.tick(); d.pending = "leave"; d.tick(); check("27 saida: normal", CC[-2:] == [["quiet"], []] and d.mode == "normal", str(CC))
+class SlowP:
+    def __init__(s, a, **k): s.a = a; SP.append(a[1:])
+    def poll(s): return None if RUNNING else 0
+SP, RUNNING = [], True; d = new(); real = M.subprocess.Popen; M.subprocess.Popen = SlowP
+try:
+    t0 = time.time(); d.spawn("x", ["c", "quiet"]); d.spawn("x", ["c", "a"]); d.spawn("x", ["c"])
+    check("27 anterior rodando: nao espera (tick nao trava)", time.time() - t0 < 0.5 and SP == [["quiet"]], str(SP))
+    d.tick(); check("27 fila segura enquanto roda", SP == [["quiet"]], str(SP))
+    RUNNING = False; d.tick(); check("27 terminou: roda so o ultimo pedido", SP == [["quiet"], []], str(SP))
+finally: M.subprocess.Popen = real
 json.dump({"cool_cmd": "relativo"}, open(f"{T}/cfg.json", "w")); check("27 caminho relativo rejeitado", M.C.load()["cool_cmd"] == "")
 
 print("\nFALHAS:", fails if fails else "nenhuma"); sys.exit(1 if fails else 0)

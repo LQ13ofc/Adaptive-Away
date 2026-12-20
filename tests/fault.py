@@ -33,6 +33,7 @@ def fake(*a, timeout=15):
     return CP(a, 1, "", "")
 # bloqueios de tempo zerados nos testes antigos (trocas instantaneas de proposito); o teste 25 liga cada um
 M.C.DEFAULTS["min_away"] = M.C.DEFAULTS["min_normal"] = 0.0; M.Daemon.LOOP_MAX = 999
+M.C.DEFAULTS["sunshine_end"] = 5.0; M.Daemon.sunshine_age = lambda self: float("inf")      # testes antigos: fim de stream em 5 s, Sunshine antigo
 def new():
     d = M.Daemon(); d.act.run = fake; d.screen.run = fake; d.act._root_ok = True
     d.act.root = lambda *a: True
@@ -241,8 +242,7 @@ d.enter_ts -= 6; d.tick(); check("25 ...executado quando passa o minimo", d.mode
 d.pending = "enter"; d.tick(); check("25 away enter logo depois de sair: guardado", d.mode == "normal" and d._held_enter)
 d.left_ts -= 6; d.tick(); check("25 ...executado quando passa o minimo do normal", d.mode == "away")
 open(f"{PN}/udp", "w").write(H + "   1: 00000000:BB7E 00000000:0000 07 0:0 0:0 0 1000 0 1\n"); LOGF("CLIENT CONNECTED")
-d.tick(); check("25 stream nos primeiros 5 s: espera", d.mode == "away")
-d.enter_ts -= 6; d.tick(); check("25 ...e acende quando o minimo passa", d.mode == "normal")
+d.tick(); check("25 stream nos primeiros 5 s: acende NA HORA (captura KMS trava sem tela)", d.mode == "normal")
 open(f"{PN}/udp", "w").write(H); os.path.exists(M.SUNLOG) and os.remove(M.SUNLOG)
 d.left_ts -= 6; d.sun_wake = 0; d.pending = "enter"; d.tick(); d.pending = "emergency"; d.tick(); check("25 emergencia nunca espera", d.mode == "normal")
 M.Daemon.LOOP_MAX = 4; d2 = new(); d2.cfg["min_normal"] = 0; n = 0
@@ -251,5 +251,14 @@ for _ in range(6):
 check("25 freio de loop: no maximo 4 entradas automaticas em 60 s", n == 4, str(n))
 d2.enter("command"); check("25 ...pedido do usuario passa pelo freio", d2.mode == "away")
 M.Daemon.LOOP_MAX = 999
+
+# 26 Sunshine recem-reiniciado: nao volta ao Away (o teste de encoder precisa da tela); contador zera no Undo Cmd
+cleanup(); d = new(); heartbeat(); d.sunshine_clients = lambda: set()
+open(M.F_INPUT, "w").write(str(time.time() - 1000)); d.mode = "normal"; d.sun_wake = d.sun_last = time.time() - 100; d.sun_streamed = True
+d.sunshine_age = lambda: 20.0; d.tick(); check("26 Sunshine reiniciou ha 20 s: fica acesa", d.mode == "normal")
+d.sunshine_age = lambda: 90.0; d.tick(); check("26 ...com 90 s: volta ao Away", d.mode == "away")
+LOGF("CLIENT CONNECTED"); LOGF("CLIENT CONNECTED"); LOGF("Executing Undo Cmd: [x]"); d._sl_key = None
+check("26 Undo Cmd zera clientes presos", d.sunshine_connected() is False)
+os.path.exists(M.SUNLOG) and os.remove(M.SUNLOG)
 
 print("\nFALHAS:", fails if fails else "nenhuma"); sys.exit(1 if fails else 0)

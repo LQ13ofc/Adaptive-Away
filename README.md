@@ -69,7 +69,7 @@ Configuração em `~/.config/adaptive-away/config.json` (recarrega sozinha). Cam
 | `away leave`, `away emergency`, `away off` ou parar o serviço | sai e cancela qualquer retorno automático |
 | Moonlight **aberto** no celular (primeira consulta depois de 10 s sem nenhuma; portas 47984/47989) | pausa: acende a tela, porque o Sunshine testa a captura na hora do Jogar. As consultas seguintes (a cada ~2 s com o app aberto) não reacendem, e `away enter` com o app aberto entra normalmente |
 | Sessão do Sunshine ativa (log: `CLIENT CONNECTED` e portas UDP abertas) | continua pausado, nunca volta ao Away |
-| Sessão pausada/encerrada (`Ping Timeout` ou `CLIENT DISCONNECTED` no log) | volta ao Away `sunshine_end` s (5) depois, sem importar que as portas UDP continuam abertas |
+| Sessão pausada/encerrada (`Ping Timeout` ou `CLIENT DISCONNECTED` no log) | volta ao Away `sunshine_end` s (30) depois (e nunca com o Sunshine reiniciado há menos de 60 s), sem importar que as portas UDP continuam abertas |
 | Cliente só consultou e não transmitiu | volta ao Away em `sunshine_idle` s (60), mesmo com o app aberto |
 | Input físico depois da pausa | fica acordado; não volta sozinho |
 

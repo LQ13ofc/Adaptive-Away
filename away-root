@@ -57,7 +57,7 @@ WantedBy=multi-user.target
 UNIT
   T=/usr/local/lib/adaptive-away/away-tune
   mp=$(for n in $(seq 20 100); do printf ', %s set-maxperf %s' "$T" "$n"; done)      # valores enumerados: nada de curinga em regra de root
-  printf '%s ALL=(root) NOPASSWD: %s apply, %s rollback, %s status, %s gpu-low, %s gpu-auto, %s power, %s slack, %s aspm, %s set-turbo 0, %s set-turbo 1%s\n' "$U" $T $T $T $T $T $T $T $T $T $T "$mp" > "$R/etc/sudoers.d/adaptive-away.tmp"
+  printf '%s ALL=(root) NOPASSWD: %s apply, %s rollback, %s status, %s gpu-low, %s gpu-auto, %s power, %s slack, %s slack-off, %s aspm, %s set-turbo 0, %s set-turbo 1%s\n' "$U" $T $T $T $T $T $T $T $T $T $T $T "$mp" > "$R/etc/sudoers.d/adaptive-away.tmp"
   [ -n "$R" ] || visudo -cf "$R/etc/sudoers.d/adaptive-away.tmp" >/dev/null || { rm -f "$R/etc/sudoers.d/adaptive-away.tmp"; echo "sudoers invalido; abortado"; exit 1; }
   mv "$R/etc/sudoers.d/adaptive-away.tmp" "$R/etc/sudoers.d/adaptive-away"; chmod 440 "$R/etc/sudoers.d/adaptive-away"
   sys systemctl daemon-reload && sys systemctl enable --now adaptive-away-input.service && sys systemctl enable adaptive-away-boot.service \

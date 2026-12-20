@@ -32,7 +32,7 @@ DEFAULTS = {
     "wake_grace": 10.0,              # s ignorados logo apos entrar (o clique em Suspender e a mao no mouse nao podem acordar)
     "sunshine_wake": True,           # Away: cliente Moonlight conectando acende o monitor ANTES do Sunshine testar a captura
     "sunshine_idle": 60.0,           # s com a tela acesa pelo Moonlight aberto, sem stream, antes de voltar ao Away
-    "sunshine_end": 5.0,             # s depois que o stream termina para apagar a tela (volta ao Away)
+    "sunshine_end": 30.0,            # s depois que o stream termina para apagar a tela (volta ao Away); curto demais apaga na reconexao do Moonlight (resume nao roda o prep-cmd) e trava a captura
     "respect_inhibitions": True,     # auto-entrada espera apps que inibem a ociosidade (video tocando, etc.)
     "inhibit_ignore": ["claude"],    # apps (regex no caminho/motivo) cuja inibicao e ignorada
     "power_meter_url": "",           # tomada inteligente com medicao (Tasmota: http://IP/cm?cmnd=Status%208, Shelly: http://IP/rpc/Switch.GetStatus?id=0); vazio = so estimativa

@@ -22,6 +22,8 @@
 
 - Sem teto de CPU fora do jogo: Repouso, Transferência e Tarefas leves não travam mais a frequência nem desligam o turbo (o processador sobe sob demanda e desce sozinho); a folga de timers só vale no Repouso e sai na hora quando há download/atividade. Downloads não ficam mais lentos no Away.
 
+- Sunshine: Moonlight e stream acendem a tela na hora, sem esperar o `min_away` (a captura KMS travava com "Hang detected" na reconexão); `sunshine_end` 5 → 30 s (o resume do Moonlight não roda o prep-cmd); não volta ao Away com o Sunshine reiniciado há menos de 60 s (teste de encoder com a tela apagada fazia cair no VAAPI ou falhar); conexões lidas a cada tick no Away; contador de clientes zera no fim do app; regra sudo inclui `slack-off`.
+
 ## 1.1.0 (2026-12-19)
 **Removido**
 - Monitor virtual e o modo `disable-output`: a tela agora é só por DPMS. A chave `screen_off_method` é ignorada. Quem usou `stage-virtual on` na 1.0.0: `sudo ./away-root stage-virtual off` e reinicie (o `uninstall` também limpa).

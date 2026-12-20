@@ -261,4 +261,13 @@ LOGF("CLIENT CONNECTED"); LOGF("CLIENT CONNECTED"); LOGF("Executing Undo Cmd: [x
 check("26 Undo Cmd zera clientes presos", d.sunshine_connected() is False)
 os.path.exists(M.SUNLOG) and os.remove(M.SUNLOG)
 
+# 27 refrigeracao silenciosa (cool_cmd): quiet so no Repouso, normal com carga e na saida; config invalida desliga
+cleanup(); json.dump({"cool_cmd": "/bin/true"}, open(f"{T}/cfg.json", "w")); d = new(); heartbeat(); d.sunshine_clients = lambda: set()
+CC = []; d.spawn = lambda prev, argv, what: CC.append(argv[1:]); d.sampler.sample = lambda: {"cpu_avg": 0, "cpu_max": 1, "gpu": 0, "net_kib": 0, "disk_mib": 0}
+d.pending = "enter"; d.tick(); d.profile = "idle"; d.tick(); check("27 Repouso: quiet", CC == [["quiet"]], str(CC))
+d.tick(); check("27 sem repetir a cada tick", CC == [["quiet"]], str(CC))
+d.profile = "light"; d.tick(); check("27 carga no Away: volta ao normal", CC[-1] == [], str(CC))
+d.profile = "idle"; d.tick(); d.pending = "leave"; d.tick(); check("27 saida: normal", CC[-2:] == [["quiet"], []] and d.mode == "normal", str(CC))
+json.dump({"cool_cmd": "relativo"}, open(f"{T}/cfg.json", "w")); check("27 caminho relativo rejeitado", M.C.load()["cool_cmd"] == "")
+
 print("\nFALHAS:", fails if fails else "nenhuma"); sys.exit(1 if fails else 0)

@@ -1,6 +1,7 @@
 # Changelog
 
 ## 1.2.0 (não lançado)
+- Refrigeração silenciosa no Repouso (`cool_cmd`): o daemon chama o comando com `quiet` e, com carga ou ao sair, sem argumento. Medido num AIO H115i: bomba 2790 -> 1020 rpm e ventoinhas 725 -> 365 rpm, líquido só 1 °C mais quente; sob carga cheia no Away volta à performance e a CPU fica em 89 °C.
 - RGB apagado no Away pelo OpenRGB (`rgb_profile`: perfil carregado ao sair).
 - Botão Suspender: o Away entra na hora, e não 10 s depois. O logind avisa o "sono" e o KWin desliga e religa o vídeo; antes a área de trabalho reaparecia por segundos até o Away apagar.
 

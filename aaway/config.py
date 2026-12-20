@@ -39,6 +39,7 @@ DEFAULTS = {
     "power_model": {"other_w": 26.0, "psu_efficiency": 0.85},   # estimativa de tomada: resto do PC (placa, SSDs, ventoinhas, USB) e eficiencia da fonte
     "timer_slack": True,             # Away: timers dos processos do usuario com folga de 50 ms (acordadas se juntam; precisa da regra sudo)
     "aspm_in_away": False,           # Away: PCIe ASPM powersave (economiza ~1-3 W; em algumas placas trava a GPU: teste antes)
+    "cool_cmd": "",                  # Away: comando de refrigeracao; recebe 'quiet' no Repouso e nada ao voltar (ex.: ~/.local/bin/aio-cool). Vazio = nao mexe
     "rgb_profile": "",               # Away: RGB apagado (OpenRGB); ao sair carrega este perfil salvo no OpenRGB. Vazio = nao mexe no RGB
     "root_tweaks": True,             # SATA ALPM + runtime PM do PCI ao entrar (precisa da regra sudo)
     "thresholds": {
@@ -102,6 +103,7 @@ def sanitize(cfg):
     for k in ("enabled", "wake_only_physical", "root_tweaks", "respect_inhibitions", "sunshine_wake", "timer_slack", "aspm_in_away"):
         if not isinstance(cfg.get(k), bool): cfg[k] = D[k]
     if not (isinstance(cfg.get("power_meter_url"), str) and re.fullmatch(r"https?://[^\s]{1,300}", cfg["power_meter_url"])): cfg["power_meter_url"] = ""
+    if not (isinstance(cfg.get("cool_cmd"), str) and (not cfg["cool_cmd"] or (os.path.isabs(cfg["cool_cmd"]) and os.access(cfg["cool_cmd"], os.X_OK)))): cfg["cool_cmd"] = ""
     if not (isinstance(cfg.get("rgb_profile"), str) and re.fullmatch(r"|[\w][\w .-]{0,63}", cfg["rgb_profile"])): cfg["rgb_profile"] = ""
     if not isinstance(cfg.get("game_deny"), list): cfg["game_deny"] = list(D["game_deny"])
     ok = []
